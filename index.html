@@ -334,6 +334,7 @@ body.full .top{padding-left:max(12px,calc((100% - 1000px)/2));padding-right:max(
    De tekst houdt dezelfde breedte (zie HET LIEDBLAD); een PDF of foto wordt zo breed als het scherm (zie fitMusic). */
 .mx{display:none}
 html.music,html.music body{background:var(--card)}
+html.music{overscroll-behavior-y:none} /* omlaag vegen als het blad al bovenaan staat: anders laadt Safari de pagina opnieuw en is het volledige scherm weg */
 html.music :is(.top,.vbar,.metro,.postin,.playfoot .pos,#body .postwrap){display:none}
 html.music :is(.sheet,.notepage){box-shadow:none}
 html.music #body{padding-top:env(safe-area-inset-top)}
@@ -1065,16 +1066,18 @@ function pairSegs(ch, ly, gaps = true) {
 }
 // Uit bladmuziek komt onder de akkoorden soms een regel met alleen muziektekens (kruis, mol, sleutel, maatsoort). Dat is geen liedtekst.
 // Geeft hoeveel van zulke regels er vanaf i staan. Een los cijfer telt niet mee (dat kan een coupletnummer zijn), wel de 3 boven de 4 van een maatsoort.
-const SIGN_RE = /^(?:[♯♭♮#b&\u{1d100}-\u{1d1ff}\ue000-\uf8ff]+|\d{1,2}\/\d{1,2})$/u, SOFT_RE = /^(?:\d{1,2}|C|[|♩♪♫♬]+)$/;
+const SIGN_RE = /^(?:[♯♭♮#b&\u{1d100}-\u{1d1ff}\ue000-\uf8ff]+|[♯♭♮\u{1d100}-\u{1d1ff}\ue000-\uf8ff]+\d{1,2}|\d{1,2}\/\d{1,2})$/u, SOFT_RE = /^(?:\d{1,2}|C|[|♩♪♫♬]+)$/;
 function signRows(lines, i) {
-  const under = (a, b = '') => { const m = b.match(/^(\s*)(?:2|4|8|16)\s*$/); return !!m && !a.includes('/') && /\d/.test(a.slice(Math.max(0, m[1].length - 1), m[1].length + 2)); };
+  const row = k => lines[i + k] || '';
+  const signs = l => { const t = l.trim().split(/\s+/); return t.every(x => SIGN_RE.test(x) || SOFT_RE.test(x)) && t.some(x => SIGN_RE.test(x)); };
+  // het ene cijfer op een regel: [plek, cijfer]. Er mag een sleutel, kruis of mol voor staan
+  const num = l => { const m = l.replace(/[♯♭♮\u{1d100}-\u{1d1ff}\ue000-\uf8ff]/gu, x => ' '.repeat(x.length)).match(/^((?:[#b&]+\s|\s)*)(\d{1,2})\s*$/); return m && [m[1].length, +m[2]]; };
+  const pair = (a, b) => { const x = num(a), y = num(b); return !!x && !!y && Math.abs(x[0] - y[0]) < 2 && [2, 4, 8, 16].includes(y[1]); };
   let n = 0;
-  for (; (lines[i + n] || '').trim(); n++) {
-    const l = lines[i + n], t = l.trim().split(/\s+/);
-    if (t.every(x => SIGN_RE.test(x) || SOFT_RE.test(x)) && t.some(x => SIGN_RE.test(x))) continue;
-    if (n && under(lines[i + n - 1], l)) continue;
-    if (/^\s*\d{1,2}\s*$/.test(l) && under(l, lines[i + n + 1])) { n++; continue; }
-    break;
+  for (; row(n).trim(); n++) {
+    if (signs(row(n)) || lines.slice(i, i + n).some(l => pair(l, row(n)))) continue; // muziektekens, of de 4 onder een 3
+    let k = n + 1; while (k < n + 3 && signs(row(k)) && !pair(row(n), row(k))) k++; // een 3: staat de 4 eronder? Er kan nog een kruis of mol tussen zitten
+    if (!pair(row(n), row(k))) break;
   }
   return n;
 }
