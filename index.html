@@ -239,6 +239,19 @@ body.full .top{padding-left:max(12px,calc((100% - 1000px)/2));padding-right:max(
 .sheet .sg{display:inline-flex;flex-direction:column;vertical-align:bottom}
 .sheet .ch{color:var(--chord);font-weight:700;padding-right:.35em;min-height:1.2em;white-space:pre;font-size:.88em;letter-spacing:0}
 .sheet .ly{white-space:pre-wrap;min-height:1.35em}
+/* Akkoorden voorbij het einde van de tekst: --n letters ruimte, maar nooit zoveel dat er een regel bij komt */
+.sheet .ln.ruim{display:flex;flex-wrap:wrap;align-items:flex-end}
+.sheet .sg.na{flex:var(--n) 0 auto;width:min-content;min-width:min-content;max-width:calc(var(--n)*.5em)}
+.sheet .sg.na .ch:empty{padding:0}
+/* Akkoorden met daaronder alleen muziektekens (uit bladmuziek): de tekens schuiven een regel op, de akkoorden komen vlak boven de liedtekst.
+   De liedtekst staat er onzichtbaar bij (.ly) en geeft elk akkoord zijn plek. Samen precies zo hoog als de regels die er stonden. */
+.sheet .mz{position:relative}
+.sheet .leeg{visibility:hidden}
+.sheet .tekens{position:relative;top:-1.2144em;color:var(--muted)}
+.sheet .tekens .ch{visibility:hidden}
+.sheet .rij{position:absolute;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;align-items:flex-end}
+.sheet .rij .sg:not(.na){flex:calc(var(--n)*99) 0 auto;width:min-content;max-width:max-content}
+.sheet .rij .ly{visibility:hidden;height:0;min-height:0;overflow:hidden;word-break:break-all}
 .sheet .chordsonly{color:var(--muted);white-space:pre}
 .sheet .chordsonly b{color:var(--chord);font-size:.88em}
 .sheet .chordsonly.bars{white-space:pre-wrap} /* "|Gm C|": loopt op een smal scherm door op de volgende regel */
@@ -321,6 +334,7 @@ body.full .top{padding-left:max(12px,calc((100% - 1000px)/2));padding-right:max(
    De tekst houdt dezelfde breedte (zie HET LIEDBLAD); een PDF of foto wordt zo breed als het scherm (zie fitMusic). */
 .mx{display:none}
 html.music,html.music body{background:var(--card)}
+html.music{overscroll-behavior-y:none} /* omlaag vegen als het blad al bovenaan staat: anders laadt Safari de pagina opnieuw en is het volledige scherm weg */
 html.music :is(.top,.vbar,.metro,.postin,.playfoot .pos,#body .postwrap){display:none}
 html.music :is(.sheet,.notepage){box-shadow:none}
 html.music #body{padding-top:env(safe-area-inset-top)}
@@ -671,9 +685,11 @@ const plainPicker = () => { try { return localStorage.getItem(PICK_KEY) === 'gew
 // Op een iPhone of iPad kan een webapp niet in het deelmenu staan: het bestand gaat dan via de app Bestanden
 const APPLE_SAVE = 'open het bestand en tik op de <b>deelknop</b>. Scrol naar beneden en kies <b>Bewaar in Bestanden → Op mijn ' + (DEVICE === 'ipad' ? 'iPad' : 'iPhone') + '</b>. Tik daarna in Liedboek bij <b>Liederen</b> op <b>＋ → Bestanden kiezen</b> en kies het daar.';
 const PICK_FROM = 'Google Drive, OneDrive of ' + ({ iphone: 'je telefoon / tablet', ipad: 'je telefoon / tablet', android: 'je telefoon / tablet', windows: 'de Verkenner', mac: 'de Finder' }[DEVICE] || 'je computer');
-const PICK_HOW = APPLE_TOUCH ? 'Tik op <b>Kies bestand</b> en dan op <b>Blader</b>. Daar staan Google Drive, OneDrive en je eigen bestanden.'
+const PICK_HOW = DEVICE === 'iphone' ? 'Tik op <b>Kies bestanden</b> en dan onderin op <b>Blader</b>. Daar staan Google Drive, OneDrive en je eigen bestanden.'
+  : DEVICE === 'ipad' ? 'Tik op <b>Kies bestanden</b>. Links bij <b>Locaties</b> staan Google Drive, OneDrive en je eigen bestanden.'
   : ANDROID ? 'Tik op <b>☰</b>. Daar staan Google Drive, OneDrive en je eigen bestanden.'
   : 'Staan de apps van Google Drive of OneDrive op je computer? Dan vind je die links in het venster.';
+const PICK_TIP = DEVICE === 'iphone' ? '<b>Kies bestanden → Blader</b> (onderin)' : DEVICE === 'ipad' ? '<b>Kies bestanden → Locaties</b> (links)' : PICK_HOW; // kort, onder de knop in een venster
 const PICK_STUCK = APPLE_TOUCH ? 'Zie je Google Drive of OneDrive niet, of blijft het laden? Open die app één keer en log in. Zet in Google Drive bij <b>Instellingen</b> het <b>Privacyscherm</b> uit. Helpt dat niet? ' + DRIVE_SAVE : '';
 const DRIVE_TIP = APPLE_TOUCH ? 'Lukt het dan nog niet? ' + DRIVE_SAVE : 'Lukt het dan nog niet? Open de <b>Google Drive</b>-app, tik bij het bestand op <b>⋮ → Downloaden</b> en kies het daarna in Liedboek uit <b>Downloads</b>.';
 // De andere bestandskiezer openen en die op dit apparaat onthouden. Moet rechtstreeks uit een tik komen.
@@ -1037,11 +1053,33 @@ const HEAD_RE = /^(couplet|vers|verse|refrein|chorus|bridge|brug|intro|outro|pre
 function isHeading(t) { return t.length < 40 && !t.includes('[') && (HEAD_RE.test(t) || (/:$/.test(t) && t.length < 25)); }
 // Een gewone zin die met zo'n woord begint ("Solo Deo gloria", "Einde van de nacht") is onder een akkoordregel geen kopje
 const lyricLine = t => !/:$/.test(t) && (t.replace(/^\S+/, '').match(/[a-z]{3,}/gi) || []).length >= 2;
-function pairSegs(ch, ly) {
+// gaps: staat een akkoord voorbij het einde van de tekst, dan komt er een stukje met n = zoveel letters ruimte (zie .na bij HET LIEDBLAD)
+function pairSegs(ch, ly, gaps = true) {
   const pos = []; const re = /\S+/g; let m; while ((m = re.exec(ch))) pos.push([m.index, m[0]]);
-  const segs = []; if (pos[0][0] > 0) segs.push({ c: '', t: ly.slice(0, pos[0][0]) });
-  pos.forEach(([p, c], k) => segs.push({ c, t: ly.slice(p, k + 1 < pos.length ? pos[k + 1][0] : undefined) }));
+  const segs = [], add = (c, from, to) => {
+    const t = ly.slice(from, to), n = gaps && to !== undefined ? to - from - t.length : 0;
+    segs.push(n && !t ? { c, t, n } : { c, t }); if (n && t) segs.push({ c: '', t: '', n });
+  };
+  if (pos[0][0] > 0) add('', 0, pos[0][0]);
+  pos.forEach(([p, c], k) => add(c, p, pos[k + 1]?.[0]));
   return segs;
+}
+// Uit bladmuziek komt onder de akkoorden soms een regel met alleen muziektekens (kruis, mol, sleutel, maatsoort). Dat is geen liedtekst.
+// Geeft hoeveel van zulke regels er vanaf i staan. Een los cijfer telt niet mee (dat kan een coupletnummer zijn), wel de 3 boven de 4 van een maatsoort.
+const SIGN_RE = /^(?:[♯♭♮#b&\u{1d100}-\u{1d1ff}\ue000-\uf8ff]+|[♯♭♮\u{1d100}-\u{1d1ff}\ue000-\uf8ff]+\d{1,2}|\d{1,2}\/\d{1,2})$/u, SOFT_RE = /^(?:\d{1,2}|C|[|♩♪♫♬]+)$/;
+function signRows(lines, i) {
+  const row = k => lines[i + k] || '';
+  const signs = l => { const t = l.trim().split(/\s+/); return t.every(x => SIGN_RE.test(x) || SOFT_RE.test(x)) && t.some(x => SIGN_RE.test(x)); };
+  // het ene cijfer op een regel: [plek, cijfer]. Er mag een sleutel, kruis of mol voor staan
+  const num = l => { const m = l.replace(/[♯♭♮\u{1d100}-\u{1d1ff}\ue000-\uf8ff]/gu, x => ' '.repeat(x.length)).match(/^((?:[#b&]+\s|\s)*)(\d{1,2})\s*$/); return m && [m[1].length, +m[2]]; };
+  const pair = (a, b) => { const x = num(a), y = num(b); return !!x && !!y && Math.abs(x[0] - y[0]) < 2 && [2, 4, 8, 16].includes(y[1]); };
+  let n = 0;
+  for (; row(n).trim(); n++) {
+    if (signs(row(n)) || lines.slice(i, i + n).some(l => pair(l, row(n)))) continue; // muziektekens, of de 4 onder een 3
+    let k = n + 1; while (k < n + 3 && signs(row(k)) && !pair(row(n), row(k))) k++; // een 3: staat de 4 eronder? Er kan nog een kruis of mol tussen zitten
+    if (!pair(row(n), row(k))) break;
+  }
+  return n;
 }
 function inlineSegs(raw) {
   const parts = raw.split(/\[([^\]]+)\]/); const segs = [{ c: '', t: parts[0] }];
@@ -1070,6 +1108,11 @@ function parseSong(text) {
     const lm = raw.match(LABEL_LINE); if (lm && lineIsChords(lm[2])) { out.push({ type: 'chords', text: raw }); continue; }
     if (isHeading(t)) { out.push({ type: 'heading', text: t.replace(/:$/, '') }); continue; }
     if (lineIsChords(raw)) {
+      const n = signRows(lines, i + 1);
+      if (n) { // de akkoorden horen bij de liedtekst die na de muziektekens komt
+        const ly = lines[i + 1 + n] || '';
+        out.push({ type: 'signs', raw, rows: lines.slice(i + 1, i + 1 + n), segs: pairSegs(raw, parseSong(ly)[0]?.type === 'text' ? ly : '') }); i += n; continue;
+      }
       const nx = lines[i + 1], nl = nx !== undefined && BAR_GLUED.test(raw + ' ' + nx) && nx.match(LABEL_LINE); // "Intro: |G D|" is geen tekst om eronder te zetten
       if (nx !== undefined && nx.trim() && !lineIsChords(nx) && !(nl && lineIsChords(nl[2])) && !/^\{/.test(nx.trim()) && (!isHeading(nx.trim()) || lyricLine(nx.trim())) && !/\[[^\]]+\]/.test(nx)) {
         out.push({ type: 'line', segs: pairSegs(raw, nx) }); i++; continue;
@@ -1087,12 +1130,17 @@ function chordsHtml(text, tag = 'b') {
   const [label, rest] = barLabel(text);
   return esc(label) + rest.replace(/\S+/g, t => isChord(stripParen(t)) ? one(t) : (barParts(t) || [t]).map(one).join(''));
 }
+// Eén akkoord met het stukje tekst eronder. n: zoveel letters ruimte mag het innemen
+function segHtml(s, n = s.n) {
+  return `<span class="sg${s.n ? ' na' : ''}"${n ? ` style="--n:${n}"` : ''}><span class="ch"${s.c && !barParts(s.c) ? ` data-c="${esc(s.c)}">${esc(s.c)}` : '>' + chordsHtml(s.c, 'span')}</span><span class="ly">${esc(s.t)}</span></span>`;
+}
 function renderSong(text, showChords = true) {
   // Zonder akkoorden (zangers): akkoordregels weg, en dan ook geen dubbele witregels waar die stonden
   let h = '', blank = true;
   for (const b of parseSong(text)) {
     if (b.type === 'blank') { if (showChords || !blank) h += '<div class="sp"></div>'; blank = true; continue; }
     if (!showChords && b.type === 'chords') continue;
+    if (!showChords && b.type === 'signs') { h += b.rows.map((r, k) => `<div class="ln leeg">${esc(k ? r.trim() : r.replace(/ {2,}/g, ' ').trim())}</div>`).join(''); blank = false; continue; } // onzichtbaar, maar even hoog: wat je op de tekst schreef blijft op zijn plek
     if (!showChords && b.type === 'line') {
       const t = b.segs.map(s => s.t).join('').replace(/ {2,}/g, ' ').trim();
       if (t) { h += `<div class="ln">${esc(t)}</div>`; blank = false; } continue;
@@ -1103,7 +1151,11 @@ function renderSong(text, showChords = true) {
     else if (b.type === 'text') h += `<div class="ln">${esc(showChords ? b.text : b.text.trim())}</div>`; // zonder akkoorden alles netjes links
     else if (b.type === 'chords') h += `<div class="ln chordsonly${BAR_GLUED.test(b.text) ? ' bars' : ''}">${chordsHtml(b.text)}</div>`;
     else if (b.type === 'line') {
-      h += '<div class="ln wc">' + b.segs.map(s => `<span class="sg"><span class="ch"${s.c && !barParts(s.c) ? ` data-c="${esc(s.c)}">${esc(s.c)}` : '>' + chordsHtml(s.c, 'span')}</span><span class="ly">${esc(s.t)}</span></span>`).join('') + '</div>';
+      h += `<div class="ln wc${b.segs.some(s => s.n) ? ' ruim' : ''}">${b.segs.map(s => segHtml(s)).join('')}</div>`;
+    }
+    else if (b.type === 'signs') { // .tekens bepaalt de hoogte, precies zoals vroeger; .rij zet de akkoorden vlak boven de liedtekst eronder
+      h += `<div class="mz"><div class="tekens"><div class="ln wc">${pairSegs(b.raw, b.rows[0], false).map(s => segHtml(s)).join('')}</div>${b.rows.slice(1).map(r => `<div class="ln">${esc(r)}</div>`).join('')}</div>`
+        + `<div class="rij">${b.segs.map(s => segHtml(s, s.n || s.t.length)).join('')}</div></div>`;
     }
   }
   return h || '<div class="muted">(nog geen tekst)</div>';
@@ -1111,7 +1163,7 @@ function renderSong(text, showChords = true) {
 function collectChords(text) {
   const seen = []; const add = line => chordsIn(line).forEach(c => { if (!seen.includes(c)) seen.push(c); });
   for (const b of parseSong(text)) {
-    if (b.type === 'line') b.segs.forEach(s => s.c && add(s.c));
+    if (b.segs) b.segs.forEach(s => s.c && add(s.c));
     else if (b.type === 'chords') add(b.text);
   }
   return seen;
@@ -3046,7 +3098,7 @@ function addMenu() {
   const here = currentFolder(), afs = here === 'afspraken';
   const m = modal(`<h2>${here ? 'Toevoegen aan ' + BANKS[here] : 'Lied toevoegen'}</h2>
     <button class="btn block" data-a="files">📂 Bestanden kiezen<br><small style="font-weight:400">Uit ${PICK_FROM}</small></button>
-    <p class="muted" style="font-size:13px;margin:0 0 12px">${APPLE_TOUCH ? '<b>Kies bestand → Blader</b>' : PICK_HOW}</p>
+    <p class="muted" style="font-size:13px;margin:0 0 12px">${PICK_TIP}</p>
     ${PICK_STUCK ? `<details class="muted" style="font-size:13px;margin:0 0 12px"><summary style="padding:6px 0;cursor:pointer">Blijft Google Drive laden?</summary>${PICK_STUCK}</details>` : ''}
     ${APPLE_TOUCH ? '' : `<button class="btn sec block" data-a="folder">🗂 Hele map kiezen<br><small style="font-weight:400">Alle muziek uit een map op dit apparaat of een USB-stick, ook uit submappen.${ANDROID ? ' Map in Google Drive? Kies dan Bestanden kiezen en in de map ⋮ → Alles selecteren.' : ''}</small></button>`}
     <button class="btn sec block" data-a="net">🌐 Van een internetadres<br><small style="font-weight:400">Van een server of website</small></button>
@@ -3598,8 +3650,9 @@ function stayAwake() {
 // Volledig scherm: alleen de muziek, en in een playlist onderin vorige en volgende. Blijft aan als je doorbladert.
 // Kan een apparaat het scherm niet echt vullen (iPhone), dan verdwijnen in elk geval alle balken van de app.
 // Op Android niet het volledige scherm van de browser: Chrome zet dan onderin een melding over de muziek, en die kan een app niet uitzetten.
+// Op een iPad ook niet: Safari sluit het al als je omlaag veegt om terug te scrollen, en daarna staat de hele app een stukje te laag.
 let music = false, musicBack = null;
-const REAL_FS = DEVICE !== 'android';
+const REAL_FS = DEVICE !== 'android' && !APPLE_TOUCH;
 const mxBtn = (cls = '') => `<button class="mx ${cls}" data-mx title="Volledig scherm uit" aria-label="Volledig scherm uit">${ico('shrink')}</button>`;
 // De opmaak veranderen, en toch op dezelfde plek in het lied blijven
 function keepPlace(change) {
@@ -3621,7 +3674,7 @@ function setMusic(on) {
   if (on === music) return;
   keepPlace(() => { music = on; document.documentElement.classList.toggle('music', on); if (on) fitMusic(); });
   musicBack?.destroy(); musicBack = null;
-  if (on && !REAL_FS && 'CloseWatcher' in window) { // terugknop van Android: eerst uit het volledige scherm, niet uit het lied
+  if (on && DEVICE === 'android' && 'CloseWatcher' in window) { // terugknop van Android: eerst uit het volledige scherm, niet uit het lied
     try { musicBack = new CloseWatcher(); musicBack.onclose = () => { musicBack = null; setMusic(false); }; } catch { }
   }
   if (on && REAL_FS) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).then(() => { if (!music) document.exitFullscreen(); }).catch(() => { });
@@ -4146,7 +4199,7 @@ function playlistMenu() {
   const docs = S.songs.filter(s => mapOf(s) === 'afspraken').sort((a, b) => (b.created || 0) - (a.created || 0));
   const m = modal(`<h2>Nieuwe playlist</h2>
     <button class="btn block" data-a="files">📂 Uit een PDF of Word-bestand<br><small style="font-weight:400">Een liturgie of losse liederen, uit ${PICK_FROM}</small></button>
-    <p class="muted" style="font-size:13px;margin:0 0 12px">${APPLE_TOUCH ? '<b>Kies bestand → Blader</b>' : PICK_HOW}</p>
+    <p class="muted" style="font-size:13px;margin:0 0 12px">${PICK_TIP}</p>
     ${docs.length ? '<button class="btn sec block" data-a="doc">🎵 Uit een document in Liedboek<br><small style="font-weight:400">Een liturgie die al bij Muzikale afspraken staat</small></button>' : ''}
     <button class="btn sec block" data-a="tekst">📋 Tekst plakken<br><small style="font-weight:400">Bijvoorbeeld een lijstje uit WhatsApp</small></button>
     <button class="btn sec block" data-a="new">✏️ Lege playlist<br><small style="font-weight:400">Je kiest daarna zelf de liederen</small></button>
@@ -4532,7 +4585,7 @@ const MANUAL = [
     <li>Tik bij <b>Liederen</b> op <b>＋</b>, of ga naar <b>Meer → Liederen toevoegen</b>.</li>
     <li><b>Bestanden kiezen:</b> PDF, Word, foto, ChordPro of zip. Uit Google Drive, OneDrive of van je apparaat zelf.${PER(
       'Tik op <b>☰</b>. Daar staan Google Drive, OneDrive en je eigen bestanden.',
-      'Tik op <b>Kies bestand</b> en dan op <b>Blader</b>. Daar staan Google Drive, OneDrive en je eigen bestanden. Zie je Drive of OneDrive niet? Open die app één keer en log in.',
+      'Tik op <b>Kies bestanden</b>. Op een iPhone tik je daarna onderin op <b>Blader</b>. Op een iPad staat links een lijst met <b>Locaties</b>. Daar vind je Google Drive, OneDrive en je eigen bestanden. Zie je Drive of OneDrive niet? Open die app één keer en log in.',
       'Staan de apps van Google Drive of OneDrive op je computer? Dan vind je die links in het venster.')}</li>
     <li><b>Komt een bestand uit Google Drive niet binnen?</b> Zet het eerst op je apparaat zelf en kies het daarna in Liedboek.${PER(
       'Open de Drive-app, tik bij het bestand op <b>⋮ → Downloaden</b> en kies het in Liedboek uit <b>Downloads</b>. Vraagt Liedboek of je het op een <b>Andere manier</b> wilt proberen? Dat kan ook.',
