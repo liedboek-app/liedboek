@@ -450,6 +450,19 @@ summary.muted{padding:11px 0}
 .lrow select,.lrow input[type=search]{margin-top:8px}
 .lrow .lnk{position:relative;background:none;border:0;padding:6px 0 0;color:var(--brand);font-size:14px;font-weight:700;cursor:pointer}
 .lrow .lnk::before{content:'';position:absolute;inset:-6px -8px -12px}
+.lrow .lnk:not(:last-child){margin-right:22px}
+.lrow .t{overflow-wrap:anywhere}
+.lrow .art{font-weight:400;color:var(--muted)}
+.lrow .art::before{content:'· '}
+.twijfel{margin:0 0 4px;color:var(--warn);font-weight:700}
+/* tekst plakken: het tekstvak vult het venster, de knoppen blijven in beeld */
+.modal.plak{display:flex;flex-direction:column}
+.modal.plak>:not(textarea){flex:none}
+.modal.plak textarea{flex:1 1 46vh;min-height:88px;margin-bottom:14px;resize:none}
+/* weinig hoogte (toetsenbord open, telefoon op zijn kant): de ruimte is voor je tekst */
+.modal.plak.laag>p,.modal.plak.krap>:is(p,h2,.grab){display:none}
+.modal.plak.krap{padding-top:10px}.modal.plak.krap textarea{min-height:56px}
+[data-q]{scroll-margin-top:36px}
 .lsug{display:flex;flex-direction:column;gap:6px;margin-top:6px}
 @media(pointer:coarse){.chips select,.vbar select,textarea.code{font-size:16px}} /* kleiner dan 16 px: dan zoomt een iPhone in */
 .lsug button{text-align:left;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:10px 12px;font-size:15px;color:var(--ink)}
@@ -3079,14 +3092,14 @@ function mayClose(bg) {
 }
 // Terugknop van Android (en Esc): sluit het venster, niet het scherm erachter of de hele app
 function onBack(bg, close) {
-  if (!('CloseWatcher' in window)) { bg._esc = close; return; } // Safari en Firefox: zie hieronder
+  if (!('CloseWatcher' in window)) { bg._esc = close; return; } // Safari en Firefox: zie hieronder. bg._terug: een stap terug in plaats van sluiten
   try { bg._back = new CloseWatcher(); } catch { return; }
-  bg._back.onclose = () => { bg._back = null; if (!bg.isConnected) return; if (mayClose(bg)) close(); else onBack(bg, close); };
+  bg._back.onclose = () => { bg._back = null; if (!bg.isConnected) return; if (bg._terug) bg._terug(); else if (mayClose(bg)) close(); else onBack(bg, close); };
 }
 if (!('CloseWatcher' in window)) document.addEventListener('keydown', e => {
   if (e.key !== 'Escape' || e.isComposing || document.fullscreenElement) return;
   const bg = $$('.modal-bg:not(.closing)').pop(); if (!bg?._esc) return; // alleen het bovenste venster
-  e.preventDefault(); if (mayClose(bg)) bg._esc();
+  e.preventDefault(); if (bg._terug) bg._terug(); else if (mayClose(bg)) bg._esc();
 });
 function dropModal(bg) { const w = bg._back; bg._back = null; w?.destroy(); bg._gone?.(); }
 function modal(html) {
@@ -3861,7 +3874,7 @@ function openViewer(ctx) {
 const NUMS_BTN = '<button class="btn sec" id="nums">Nummers</button>', NUMS_MS = 3000;
 function playTitles(pl) {
   return pl.items.map((it, i) => {
-    if (it.type === 'note') return { i, t: /Dit lied staat \(nog\) niet in je liedboek/.test(it.text || '') ? it.text.split('\n')[0].trim() : '' }; // een lied dat nog ontbreekt hoort er wel bij, een gewone notitie niet
+    if (it.type === 'note') return { i, t: /Dit lied staat \(nog\) niet in je liedboek|Nog geen lied gekozen/.test(it.text || '') ? it.text.split('\n')[0].trim() : '' }; // een lied dat nog ontbreekt hoort er wel bij, een gewone notitie niet
     const s = songById(it.songId); return { i, t: s && mapOf(s) !== 'afspraken' ? s.title : '' };
   }).filter(x => x.t);
 }
@@ -4128,17 +4141,18 @@ function playlistsHtml(q = '') {
     <div class="main"><div class="t">${hit(p.name, q)}</div><div class="s">${p.date ? esc(niceDate(p.date)) + ' · ' : ''}${nLied(p.items.filter(i => i.type !== 'note').length)}</div></div></a></div>`;
   return `${upcoming.length ? `<h3 class="muted" style="font-size:13px;text-transform:uppercase">Komend</h3>${upcoming.map(row).join('')}` : ''}${past.length ? `<h3 class="muted" style="font-size:13px;text-transform:uppercase">Eerder</h3>${past.map(row).join('')}` : ''}${list.length ? '' : `<div class="empty-state">${S.playlists.length ? 'Niets gevonden.' : 'Nog geen playlists.<br>Tik bovenin op <b>＋</b> om er een te maken.'}</div>`}`;
 }
-// De ＋ bij Playlists: een lege playlist, of een playlist uit een PDF of Word-bestand
+// De ＋ bij Playlists: een lege playlist, of een playlist uit een bestand, een document of geplakte tekst
 function playlistMenu() {
   const docs = S.songs.filter(s => mapOf(s) === 'afspraken').sort((a, b) => (b.created || 0) - (a.created || 0));
   const m = modal(`<h2>Nieuwe playlist</h2>
     <button class="btn block" data-a="files">📂 Uit een PDF of Word-bestand<br><small style="font-weight:400">Een liturgie of losse liederen, uit ${PICK_FROM}</small></button>
     <p class="muted" style="font-size:13px;margin:0 0 12px">${APPLE_TOUCH ? '<b>Kies bestand → Blader</b>' : PICK_HOW}</p>
     ${docs.length ? '<button class="btn sec block" data-a="doc">🎵 Uit een document in Liedboek<br><small style="font-weight:400">Een liturgie die al bij Muzikale afspraken staat</small></button>' : ''}
+    <button class="btn sec block" data-a="tekst">📋 Tekst plakken<br><small style="font-weight:400">Bijvoorbeeld een lijstje uit WhatsApp</small></button>
     <button class="btn sec block" data-a="new">✏️ Lege playlist<br><small style="font-weight:400">Je kiest daarna zelf de liederen</small></button>
     <div class="actions"><button class="btn sec" data-close>Sluiten</button></div>`);
   $$('[data-a]', m).forEach(b => b.onclick = async () => {
-    const a = b.dataset.a; if (a === 'new') return newPlaylistDialog(); if (a === 'doc') return playlistDocs(docs);
+    const a = b.dataset.a; if (a === 'new') return newPlaylistDialog(); if (a === 'doc') return playlistDocs(docs); if (a === 'tekst') return plakDialog();
     closeModal(); const files = await pickFiles('', true, true); if (files.length) importDialog(files, true);
   });
 }
@@ -4437,7 +4451,8 @@ VIEWS.playlist = id => {
   </div>`;
   const draw = () => {
     $('#items').innerHTML = pl.items.map((it, i) => {
-      const a = it.afspraak, sec = a?.section ? `<div class="pl-sec">${esc(a.section)}</div>` : '';
+      const a = it.afspraak, own = it.doel && a?.section === it.doel ? esc(it.doel) : ''; // "Openingslied:" uit geplakte tekst hoort bij dit ene lied, niet bij wat eronder staat
+      const sec = a?.section && !own ? `<div class="pl-sec">${esc(a.section)}</div>` : '';
       const afl = a?.skip ? '<div class="afl">🚫 niet meespelen</div>' : ''; // de rest van de afspraak staat boven het lied zelf
       const isDoc = it.type !== 'note' && mapOf(songById(it.songId) || {}) === 'afspraken'; // de liturgie zelf krijgt geen afspraak
       const afb = isDoc ? '' : `<button class="x afb${a ? ' on' : ''}" data-afs="${i}" aria-label="Afspraak" title="Afspraak bij dit lied">🎵</button>`;
@@ -4446,9 +4461,10 @@ VIEWS.playlist = id => {
         ${a ? afb : ''}<button class="x" data-edit="${i}" aria-label="Bewerken">${ico('pencil', 18)}</button><button class="x" data-rm="${i}" aria-label="Weghalen">${ico('close', 18)}</button></div></div>`;
       const s = songById(it.songId); const k = s ? songKey(s) : '';
       const key = k ? keyAfter(k, it.transpose || 0) : (it.transpose ? (it.transpose > 0 ? '+' : '') + it.transpose : '');
+      const ask = it.wens && a?.key && !sameKey(a.key, key) ? 'Gevraagd: toon ' + a.key : ''; // uit geplakte tekst: kon niet vanzelf in die toon
       return `<div class="pl-w">${sec}<div class="pl-item${a?.skip ? ' skipitem' : ''}">
         <span class="num ${s?.number ? '' : 'empty'}">${esc(s?.number || '')}</span>
-        <div class="main" data-open="${i}"><div class="t">${esc(s?.title || '(verwijderd lied)')}</div><div class="s">${key ? 'Toon ' + esc(key) : '&nbsp;'}${it.transpose ? ` <span class="muted">(${it.transpose > 0 ? '+' : ''}${it.transpose})</span>` : ''}${a?.bpm || s?.tempo ? ' · ♩ ' + esc(a?.bpm || s.tempo) : ''}</div>${afl}</div>
+        <div class="main" data-open="${i}"><div class="t">${esc(s?.title || '(verwijderd lied)')}</div><div class="s">${own}${own && (key || ask) ? ' · ' : ''}${key ? 'Toon ' + esc(key) : ask || own ? '' : '&nbsp;'}${it.transpose ? ` <span class="muted">(${it.transpose > 0 ? '+' : ''}${it.transpose})</span>` : ''}${ask ? (key ? ' · ' : '') + esc(ask) : ''}${a?.bpm || s?.tempo ? ' · ♩ ' + esc(a?.bpm || s.tempo) : ''}</div>${afl}</div>
         ${afb}<button class="x" data-rm="${i}" aria-label="Weghalen">${ico('close', 18)}</button></div></div>`;
     }).join('') || '<div class="empty-state">Nog leeg. Voeg liederen toe met <b>＋ Liederen</b>.</div>';
     $('#start').disabled = !pl.items.length;
@@ -4582,6 +4598,9 @@ const MANUAL = [
     <li>Ga naar <b>Playlists</b> en tik op <b>＋</b>. Kies daar hoe je begint:</li>
     <li><b>Uit een PDF of Word-bestand:</b> kies een bestand dat je hebt opgeslagen. Is het een liturgie? Dan zoekt de app de liederen erin op en vink je aan wat erin komt. Kies je bestanden met liederen, dan komen ze samen in de nieuwe playlist.</li>
     <li><b>Uit een document in Liedboek:</b> voor een liturgie die al bij <b>Muzikale afspraken</b> staat. Deze keuze zie je alleen als daar iets in staat.</li>
+    <li><b>Tekst plakken:</b> heb je de liederen in een berichtje gekregen, bijvoorbeeld in WhatsApp? Kopieer het bericht, kies <b>Tekst plakken</b> en zet het in het vak, met elk lied op een eigen regel. Bijvoorbeeld <i>“Heer ik prijs uw grote naam - 430 in E”</i> of <i>“Slotlied: titel - artiest in D”</i>. Een los nummer is een Opwekkingsnummer.</li>
+    <li>Na <b>Verder</b> zie je per regel wat de app herkent. Twijfelt de app? Dan kies je zelf het goede lied. Andere tekst, zoals <i>“Avondmaal”</i>, wordt een notitie. Klopt dat niet? Tik op <b>Dit is een lied</b> of <b>Geen lied, maar een notitie</b>. Met <b>Tekst aanpassen</b> ga je terug naar je tekst. Er wordt pas iets bewaard als je op <b>Playlist maken</b> tikt.</li>
+    <li>Staat er een toon bij, zoals <i>“in E”</i>? Dan staat het lied in deze playlist meteen in die toon. Kan dat niet, zoals bij een PDF waarvan de toon niet bekend is? Dan staat erbij: <i>Gevraagd: toon E</i>. Een lied dat je nog niet hebt, komt als notitie op de goede plek.</li>
     <li><b>Lege playlist:</b> geef hem een naam en een datum, en kies daarna zelf de liederen.</li>
     <li>Voeg liederen toe met <b>＋ Liederen</b>, en losse tekst met <b>＋ Notitie</b>.</li>
     <li><b>Direct bij het toevoegen:</b> krijg je een PDF of Word-bestand met een lied? Kies bij <b>Ook in een playlist?</b> meteen de playlist. In een bestaande playlist komt het lied achteraan. Stond het lied al in Liedboek? Dan komt het niet dubbel in je bibliotheek, maar wel in de playlist.</li>
@@ -4890,6 +4909,7 @@ function songFold(s) {
 }
 const litNorm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’‘`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const litBundle = w => LIT_BUNDLES.find(b => new RegExp(`^(?:${b[2]})$`, 'i').test(w))?.[0] || null;
+const LIT_VERS = /^(?:\s*:\s*(?:(?:vers|verzen|vs)\b\.?\s*)?|\s*,?\s*(?:vers|verzen|vs)\b\.?\s*:?\s*)(\d+(?:\s*(?:[,+&\-–]|en|t\/m)\s*\d+)*)/i; // verzen: "Psalm 42: 1, 3" of "Psalm 42 vers 1 en 3"
 function litRefs(text) {
   const refs = [];
   for (const line of String(text || '').replace(/\r/g, '').split('\n')) {
@@ -4900,7 +4920,7 @@ function litRefs(text) {
       if (/^lied$/i.test(m[1]) && nx && +m[2] <= 30 && /^\s*[:.)–—-]\s*$/.test(line.slice(m.index + m[0].length, nx.index)) && (litBundle(nx[1]) !== 'lied' || line[m.index + m[0].length] === ':')) return;
       let rest = line.slice(m.index + m[0].length, i + 1 < ms.length ? ms[i + 1].index : line.length), verses = '';
       const nums = [String(+m[2])];
-      const vm = rest.match(/^(?:\s*:\s*(?:(?:vers|verzen|vs)\b\.?\s*)?|\s*,?\s*(?:vers|verzen|vs)\b\.?\s*:?\s*)(\d+(?:\s*(?:[,+&\-–]|en|t\/m)\s*\d+)*)/i); // verzen: "Psalm 42: 1, 3" of "Psalm 42 vers 1 en 3"
+      const vm = rest.match(LIT_VERS);
       if (vm) { verses = vm[1].replace(/\s+/g, ' ').trim(); rest = rest.slice(vm[0].length); }
       else { let lm; while ((lm = rest.match(/^\s*(?:,|&|\+|\/|en\b)\s*0*(\d{1,4})(?!\d)(?!\s*:)/i))) { nums.push(String(+lm[1])); rest = rest.slice(lm[0].length); } } // "Opw 252, 281 en 427"
       // de titel loopt tot de volgende kolom van de tabel (een groot gat)
@@ -4953,90 +4973,379 @@ async function litText(doc) {
   } catch (e) { console.warn(e); }
   return own; // een foto kunnen we niet lezen
 }
+// Staat een lied in Akkoorden én Bladmuziek: wat je de vorige keer koos, gaat voor
+const LIT_BANK = 'liedboek-litbank', litPref = () => localStorage.getItem(LIT_BANK) === 'opwBl' ? 'opwBl' : 'opwAk';
+const litRank = s => { const m = mapOf(s); return m === litPref() ? 0 : m === 'opwAk' || m === 'opwBl' ? 1 : 2; };
 async function liturgyPlaylist(doc, auto = false) {
   const text = await litText(doc), refs = litRefs(text);
   if (!refs.length) {
     if (!auto) toast(attachKind(doc) === 'image' && doc.pdfId && !(doc.content || '').trim() ? 'Van een foto kan ik de liederen niet lezen. Met een PDF of Word-bestand lukt het wel.' : 'Geen liederen gevonden. Ik zoek naar bijv. “Opw 252”, “JdH 593”, “Psalm 42” of “Lied 416”.', 5000);
     return;
   }
-  const BANK = 'liedboek-litbank', pref = () => localStorage.getItem(BANK) === 'opwBl' ? 'opwBl' : 'opwAk';
-  const rank = s => { const m = mapOf(s); return m === pref() ? 0 : m === 'opwAk' || m === 'opwBl' ? 1 : 2; };
   const seen = new Set();
   const rows = refs.map(r => {
-    const cands = litCandidates(r).sort((a, b) => rank(a) - rank(b)), again = seen.has(r.b + r.num); seen.add(r.b + r.num);
+    const cands = litCandidates(r).sort((a, b) => litRank(a) - litRank(b)), again = seen.has(r.b + r.num); seen.add(r.b + r.num);
     return { ...r, cands, pick: cands[0]?.id || '', on: !again, again, find: false };
   });
+  litDialog({ rows, doc, auto, text });
+}
+// Het controlescherm: wat is er gevonden, en wat komt er in de playlist? Uit een document (doc), of uit geplakte tekst (plak: { text, name, date, more, idx }).
+// Bij geplakte tekst kan een regel ook een notitie zijn (r.note), en kan er een toon, artiest of opmerking bij staan.
+function litDialog({ rows, doc = null, auto = false, text = '', plak = null }) {
+  const id = uid(); // één keer: twee keer snel tikken maakt dan geen twee playlists
   const both = rows.some(r => r.cands.some(s => mapOf(s) === 'opwAk') && r.cands.some(s => mapOf(s) === 'opwBl'));
-  const old = S.playlists.find(p => p.fromDoc === doc.id);
-  const refText = r => `${LIT_LABEL[r.b]} ${r.num}${r.verses ? ': ' + r.verses : ''}${r.title ? ' ' + r.title : ''}`;
-  const songText = s => `${s.number ? s.number + ' ' : ''}${s.title} · ${MAP_SHORT[mapOf(s)]}${s.pdfId ? ' · ' + ATTACH_LABEL[attachKind(s)] : s.content ? ' · Tekst' : ''}`;
+  const old = doc && S.playlists.find(p => p.fromDoc === doc.id);
+  const songText = s => `${s.number ? s.number + ' ' : ''}${s.title}${plak && s.artist ? ' – ' + s.artist : ''} · ${MAP_SHORT[mapOf(s)]}${s.pdfId ? ' · ' + ATTACH_LABEL[attachKind(s)] : s.content ? ' · Tekst' : ''}`;
+  const keuze = s => songText(s) + (plak && songKey(s) ? ' · Toon ' + songKey(s) : ''); // zo houd je twee liederen met dezelfde titel uit elkaar
   const m = modal(`<h2>🎵 Playlist maken</h2>
-    <p class="muted" style="margin-top:0">${auto ? 'Er staan liederen in deze liturgie. Wil je er meteen een playlist van maken? ' : ''}Dit vond ik in “${esc(doc.title)}”. Vink uit wat je niet wilt.</p>
+    ${plak ? `<p class="muted" style="margin-top:0">Dit vond ik in je tekst. Vink uit wat je niet wilt.${plak.more ? ` Je tekst is erg lang: dit zijn de eerste ${PLAK_MAX} regels.` : ''}</p><p class="pmsg twijfel" id="lInfo" role="status" hidden></p>` : `<p class="muted" style="margin-top:0">${auto ? 'Er staan liederen in deze liturgie. Wil je er meteen een playlist van maken? ' : ''}Dit vond ik in “${esc(doc.title)}”. Vink uit wat je niet wilt.</p>`}
     ${old ? `<p class="pmsg" style="margin-top:0">Er is al een playlist van deze liturgie: <a href="#/playlist/${old.id}" data-close style="color:var(--accent);text-decoration:underline">${esc(old.name)}</a>. Je kunt ook een nieuwe maken.</p>` : ''}
-    <div class="grid2"><div><label class="f">Naam</label><input type="text" id="lName" value="${esc(doc.title || 'Playlist')}"></div>
-      <div><label class="f">Datum</label><input type="date" id="lDate" value="${litDate(doc.title) || litDate(text.slice(0, 3000)) || nextSunday()}"></div></div>
+    <div class="grid2"><div><label class="f">Naam</label><input type="text" id="lName" value="${esc(plak ? plak.name : doc.title || 'Playlist')}"></div>
+      <div><label class="f">Datum</label><input type="date" id="lDate" value="${plak ? plak.date : litDate(doc.title) || litDate(text.slice(0, 3000)) || nextSunday()}"></div></div>
     ${both ? `<div class="chips" id="lBank" style="margin-top:12px"><span class="muted" style="font-size:14px">Opwekking uit:</span><button class="chip" data-b="opwAk">Akkoorden</button><button class="chip" data-b="opwBl">Bladmuziek</button></div>` : ''}
-    <label class="pick" style="margin-top:12px"><input type="checkbox" id="lDoc" checked><span>De liturgie zelf bovenaan in de playlist</span></label>
-    <div id="lRows"></div>
-    <div class="actions stick"><button class="btn sec" data-close>Annuleren</button><button class="btn" id="lOk">Playlist maken</button></div>`);
+    ${doc ? '<label class="pick" style="margin-top:12px"><input type="checkbox" id="lDoc" checked><span>De liturgie zelf bovenaan in de playlist</span></label>' : ''}
+    <div id="lRows"${doc ? '' : ' style="margin-top:12px"'}></div>
+    <div class="actions stick">${plak ? '<button class="btn sec" id="lBack">Tekst aanpassen</button>' : '<button class="btn sec" data-close>Annuleren</button>'}<button class="btn" id="lOk">Playlist maken</button></div>`);
   const rowHtml = (r, i) => {
-    const s = r.pick && songById(r.pick);
-    return `<div class="lrow ${r.on ? '' : 'off'}" data-i="${i}"><input type="checkbox" data-on ${r.on ? 'checked' : ''} aria-label="Meenemen">
-      <div class="main">${r.role ? `<div class="w">${esc(r.role)}</div>` : ''}<div class="t">${esc(refText(r))}</div>
-        ${!s ? '<div class="m no">Niet in je liedboek: komt als notitie in de playlist, zodat de volgorde klopt</div>'
-          : r.cands.length > 1 ? `<select data-pick>${r.cands.map(c => `<option value="${c.id}" ${c.id === r.pick ? 'selected' : ''}>${esc(songText(c))}</option>`).join('')}</select>`
+    const s = r.pick && songById(r.pick), top = `<div class="lrow ${r.on ? '' : 'off'}" data-i="${i}"><input type="checkbox" data-on ${r.on ? 'checked' : ''} aria-label="Meenemen">`;
+    if (r.note) return `${top}
+      <div class="main"><div class="w">Notitie</div><div class="t">${esc(r.raw)}</div>${r.kop ? '<div class="m">Staat hierboven al bij de naam en de datum</div>' : ''}
+        <button class="lnk" data-kind>Dit is een lied</button></div></div>`;
+    return `${top}
+      <div class="main">${r.role ? `<div class="w">${esc(r.role)}</div>` : ''}<div class="t">${esc(afsRefText(r))}${r.artist ? ` <span class="art">${esc(r.artist)}</span>` : ''}</div>
+        ${r.doubt && r.warn && !s ? `<div class="m no">${esc(r.warn)}</div>` : ''}${r.doubt && r.cands.length ? `<select data-pick aria-label="Kies het lied"><option value="">Kies het goede lied…</option>${r.cands.map(c => `<option value="${c.id}" ${c.id === r.pick ? 'selected' : ''}>${esc(keuze(c))}</option>`).join('')}</select>${s ? '' : '<div class="m">Kies je niets, dan komt het als notitie in de playlist</div>'}`
+          : !s ? '<div class="m no">Niet in je liedboek: komt als notitie in de playlist, zodat de volgorde klopt</div>'
+          : r.cands.length > 1 ? `<select data-pick>${r.cands.map(c => `<option value="${c.id}" ${c.id === r.pick ? 'selected' : ''}>${esc(keuze(c))}</option>`).join('')}</select>`
           : `<div class="m ok">✔ ${esc(songText(s))}</div>`}
-        ${r.again ? '<div class="m">Staat al eerder in de lijst</div>' : ''}
+        ${r.again ? '<div class="m">Staat al eerder in de lijst</div>' : ''}${plak ? `${!r.doubt && s && r.warn ? `<div class="m no">${esc(r.warn)}</div>` : ''}${r.key ? `<div class="m">${plakKeyHtml(s, r.key)}</div>` : ''}${plakNoot(r, s) ? `<div class="m">Opmerking: ${esc(r.rem)}</div>` : ''}` : ''}
         ${r.find ? '<input type="search" data-q placeholder="Zoek op titel of nummer…" autocomplete="off" enterkeyhint="search"><div class="lsug" data-sug></div>'
-          : `<button class="lnk" data-find>${s ? 'Ander lied kiezen' : 'Zelf een lied kiezen'}</button>`}
+          : `<button class="lnk" data-find>${s ? 'Ander lied kiezen' : 'Zelf een lied kiezen'}</button>`}${plak ? '<button class="lnk" data-kind>Geen lied, maar een notitie</button>' : ''}
       </div></div>`;
   };
   const draw = () => {
     $('#lRows', m).innerHTML = rows.map(rowHtml).join('');
-    $$('#lBank .chip', m).forEach(b => b.classList.toggle('on', b.dataset.b === pref()));
-    const n = rows.filter(r => r.on).length;
+    $$('#lBank .chip', m).forEach(b => b.classList.toggle('on', b.dataset.b === litPref()));
+    const n = rows.filter(r => r.on && !r.note).length;
     $('#lOk', m).textContent = `Playlist maken (${n} ${n === 1 ? 'lied' : 'liederen'})`;
+    if (!plak) return;
+    $('#lOk', m).disabled = !rows.some(r => r.on);
+    const t = rows.filter(r => r.on && !r.note && r.doubt && !r.pick).length, info = $('#lInfo', m), none = !rows.some(r => !r.note);
+    info.hidden = !t && !none; info.textContent = t ? `Bij ${nLied(t)} twijfel ik. Kies daar zelf het goede lied.` : none ? 'Ik zie hier geen liederen in. Is een regel toch een lied? Tik dan op “Dit is een lied”.' : '';
   };
   draw();
   $('#lBank', m)?.addEventListener('click', e => {
     const b = e.target.closest('[data-b]'); if (!b) return;
-    localStorage.setItem(BANK, b.dataset.b);
+    localStorage.setItem(LIT_BANK, b.dataset.b);
     // alleen liederen die nu uit Opwekking Akkoorden of Bladmuziek komen omzetten; zelf gekozen andere liederen blijven
-    rows.forEach(r => { const c = r.cands.find(x => mapOf(x) === b.dataset.b), cur = songById(r.pick); if (c && (!cur || ['opwAk', 'opwBl'].includes(mapOf(cur)))) r.pick = c.id; });
+    rows.forEach(r => { if (r.note || (r.doubt && !r.pick)) return; const c = r.cands.find(x => mapOf(x) === b.dataset.b && (!r.doubt || normNum(x.number) === normNum(songById(r.pick)?.number))), cur = songById(r.pick); if (c && (!cur || ['opwAk', 'opwBl'].includes(mapOf(cur)))) r.pick = c.id; });
     draw();
   });
   const rowOf = el => rows[+el.closest('[data-i]').dataset.i];
   $('#lRows', m).addEventListener('change', e => {
     if (e.target.matches('[data-on]')) { rowOf(e.target).on = e.target.checked; draw(); }
-    else if (e.target.matches('[data-pick]')) rowOf(e.target).pick = e.target.value;
+    else if (e.target.matches('[data-pick]')) { rowOf(e.target).pick = e.target.value; if (plak) draw(); } // de toon hoort bij het gekozen lied
   });
   $('#lRows', m).addEventListener('click', e => {
     if (e.target.closest('[data-find]')) { const r = rowOf(e.target); r.find = true; draw(); $(`[data-i="${rows.indexOf(r)}"] [data-q]`, m)?.focus(); return; }
+    if (e.target.closest('[data-kind]')) { // van lied naar notitie, of andersom
+      const r = rowOf(e.target); r.note = !r.note; r.on = true; r.find = false;
+      if (!r.note && !r.zocht) plakMatch(r, plak.idx); draw(); return;
+    }
     const b = e.target.closest('[data-s]'); if (!b) return;
     const r = rowOf(b), s = songById(b.dataset.s);
-    r.cands = [s, ...r.cands.filter(x => x !== s)]; r.pick = s.id; r.on = true; r.find = false; draw();
+    r.cands = [s, ...r.cands.filter(x => x !== s)]; r.pick = s.id; r.on = true; r.find = r.doubt = false; r.warn = ''; draw();
   });
   $('#lRows', m).addEventListener('input', e => {
     if (!e.target.matches('[data-q]')) return;
     const q = e.target.value.trim(), words = litNorm(q).split(' ').filter(Boolean), box = e.target.nextElementSibling;
     const hits = !words.length ? [] : S.songs.filter(s => mapOf(s) !== 'afspraken' && (/^\d+$/.test(q) ? normNum(s.number) === normNum(q) : words.every(w => litNorm(s.title + ' ' + (s.tags || '')).includes(w)))).slice(0, 8);
-    box.innerHTML = hits.map(s => `<button data-s="${s.id}">${esc(songText(s))}</button>`).join('') || (words.length ? '<div class="muted" style="font-size:13px">Niets gevonden</div>' : '');
+    box.innerHTML = hits.map(s => `<button data-s="${s.id}">${esc(keuze(s))}</button>`).join('') || (words.length ? '<div class="muted" style="font-size:13px">Niets gevonden</div>' : '');
   });
+  if (plak) {
+    m.dataset.lock = '1'; fitKeyboard(m); // naast het venster tikken mag je tekst niet wissen
+    m._terug = $('#lBack', m).onclick = () => plakDialog({ text: plak.text, name: $('#lName', m).value, date: $('#lDate', m).value, rows });
+  }
   $('#lOk', m).onclick = async () => {
     const items = [], verses = [];
-    if ($('#lDoc', m).checked) items.push({ type: 'song', songId: doc.id, transpose: 0 });
+    if ($('#lDoc', m)?.checked) items.push({ type: 'song', songId: doc.id, transpose: 0 });
     for (const r of rows) {
       if (!r.on) continue;
-      if (r.pick && songById(r.pick)) items.push({ type: 'song', songId: r.pick, transpose: 0 });
-      else items.push({ type: 'note', text: `${refText(r)}\n\nDit lied staat (nog) niet in je liedboek.` });
-      if (r.verses) verses.push(`${LIT_LABEL[r.b]} ${r.num}: ${r.verses}`);
+      if (plak) items.push(plakItem(r));
+      else if (r.pick && songById(r.pick)) items.push({ type: 'song', songId: r.pick, transpose: 0 });
+      else items.push({ type: 'note', text: `${afsRefText(r)}\n\nDit lied staat (nog) niet in je liedboek.` });
+      if (r.verses && !r.note) verses.push(`${LIT_LABEL[r.b]} ${r.num}: ${r.verses}`);
     }
-    const p = { id: uid(), name: $('#lName', m).value.trim() || doc.title || 'Playlist', date: $('#lDate', m).value, items, notes: verses.length ? 'Verzen:\n' + verses.join('\n') : '', created: Date.now(), fromDoc: doc.id };
+    const p = { id, name: $('#lName', m).value.trim() || doc?.title || 'Playlist', date: $('#lDate', m).value, items, notes: verses.length ? 'Verzen:\n' + verses.join('\n') : '', created: Date.now(), ...(doc ? { fromDoc: doc.id } : {}) };
+    if (plak) { await savePlaylist(p); closeModal(); toast('Playlist gemaakt ✔'); return go('#/playlist/' + p.id); }
     const lvl = afsLevel(parseAfspraken(text));
     await savePlaylist(p); closeModal();
     toast('Playlist gemaakt ✔' + (lvl === 1 ? ' Staan er ook muzikale afspraken in? Tik dan op 🎵 Afspraken inlezen.' : ''), lvl === 1 ? 6000 : 2400);
     if (lvl === 2) goThen('#/playlist/' + p.id, () => setTimeout(() => afsprakenDialog(p, doc), 300));
     else go('#/playlist/' + p.id);
+  };
+}
+
+/* ---------- Geplakte tekst → playlist ----------
+   Een lijstje zoals je het in WhatsApp krijgt: "Hart vol lof - 879 in E", "Slotlied: Healer - Hillsong in D", "Preek / Avondmaal?".
+   Per regel wordt het een lied (titel, nummer, artiest, toon, waar het voor is) of een notitie. Je ziet het eerst in litDialog
+   en kiest zelf. Bij twijfel kiest de app niets. */
+const PLAK_MAX = 300, PLAK_LINE = 200; // zoveel regels, en langer dan dit is een regel nooit een lied
+const PLAK_D = '\\d{1,4}[-/.]\\d{1,2}(?:[-/.]\\d{2,4})?', PLAK_T = '\\d{1,2}[:.]\\d{2}(?:[:.]\\d{2})?(?:\\s*[ap]\\.?\\s?m\\.?)?';
+// Datum, tijd en afzender vóór een gekopieerd bericht: "[29-12-2026 10:12] Naam: " of "29-12-2026 10:12 - Naam: "
+const PLAK_STAMP = new RegExp(`^\\s*(?:\\[(?:${PLAK_D},?\\s+${PLAK_T}|${PLAK_T},?\\s+${PLAK_D}|${PLAK_T})\\]\\s*(?:[^:]{1,60}:(?:\\s+|$))?|${PLAK_D},?\\s+${PLAK_T}\\s+[-–]\\s+[^:]{1,60}:(?:\\s+|$))`, 'i');
+const PLAK_SYSTEM = /^(?:<[^<>]*(?:weggelaten|omitted)>|(?:afbeelding|video|audio|sticker|gif|document|contactkaart) weggelaten|(?:dit bericht is|je hebt dit bericht) verwijderd\.?)$|end-to-end versleuteld/i;
+const PLAK_EMOJI = /[\p{Extended_Pictographic}\u{1f1e6}-\u{1f1ff}\u{1f3fb}-\u{1f3ff}\u{e0020}-\u{e007f}\u2669-\u266c\u20e3]/gu;
+function plakClean(l) {
+  l = String(l).slice(0, 3000).replace(/♯/g, '#').replace(/♭/g, 'b')
+    .replace(/(?:\d\ufe0f?\u20e3)+/g, x => x.replace(/\D/g, '') + '. ') // 1️⃣ is een volgnummer
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufe00-\ufe0f]/g, '')
+    .replace(PLAK_EMOJI, ' ').replace(/\t+/g, ' - ').replace(/\s+/g, ' ').replace(PLAK_STAMP, '')
+    .replace(/<(?:dit bericht is bewerkt|this message was edited)>/gi, '')
+    .replace(/\*|```/g, '').replace(/`([^`]+)`/g, '$1') // vet, schuin en doorgestreept
+    .replace(/(^|[\s(])[_~]+(?=[^\s_~])/g, '$1').replace(/([^\s_~])[_~]+(?=$|[\s.,:;!?)])/g, '$1')
+    .replace(/^[\s\-–—―•·●○◦▪▫■□►▸‣⁃∙+>»→➤✓☐#=|.,;_~]+/, '').replace(/\s+/g, ' ').trim();
+  return /[\p{L}\d]/u.test(l) && !PLAK_SYSTEM.test(l) ? l : '';
+}
+// Een toon zoals je hem in een lijstje schrijft: E, Es, Bes, F#, Fis, Cm, "d mineur"
+const PLAK_KEY = '[A-G](?:is|es|s|#|b)?(?:[\\s-]?(?:m|min|mineur|minor|klein|maj|majeur|major|groot|dur))?(?![\\p{L}\\d#])';
+function plakToon(t) {
+  const k = typedKey(String(t).trim().replace(/[\s-]*(?:majeur|major|groot|maj|dur)$/i, '').replace(/[\s-]*(?:mineur|minor|min|klein|m)$/i, 'm'));
+  return NOTE_IDX[k.replace(/m$/, '')] === undefined ? '' : k;
+}
+const PLAK_IN = new RegExp(`(?<!\\p{L})[(\\[]?(?:in\\s+(?:de\\s+toon(?:soort)?\\s+(?:van\\s+)?)?|(?:toon(?:soort|aard)?|key)\\s*(?:(?:of|van)\\s+|[:=]\\s*)?)(${PLAK_KEY})`, 'giu');
+const PLAK_KEYS = [PLAK_IN, new RegExp(`[(\\[]\\s*(${PLAK_KEY})\\s*(?=[)\\]])`, 'giu'), new RegExp(`(?<=[-–—,|]\\s*|\\d\\s*)(${PLAK_KEY})(?=\\s*(?:$|\\())`, 'giu')];
+// Na de toon houdt de regel op, of er volgt een opmerking. Anders is het gewoon tekst: "in de hemel", "Alleen in U", "Away in A Manger"
+const PLAK_AFTER = /^\s*(?:$|[)\].,;:!|(/→>+–—-])|^\s+(?:capo|of|ipv|i\.p\.v|met|naar|en\s+[A-G](?![a-z])|dan|daarna|was|rustig|zacht|eventueel|evt|samen|solo|alleen|refrein|couplet|\d|x\s?\d)/i;
+function plakKey(s) {
+  for (const [n, re] of PLAK_KEYS.entries()) for (const m of [...s.matchAll(re)].reverse()) {
+    const tok = m[1], key = plakToon(tok), a = s.slice(0, m.index), z = s.slice(m.index + m[0].length); if (!key || !PLAK_AFTER.test(z)) continue;
+    // een kleine letter ("851 in d") alleen als het duidelijk om de toon gaat
+    if (/^[a-g]/.test(tok) && (n || /^as?$/.test(tok)) && !(n === 0 && /[\d\-–—,(]\s*$/.test(a))) continue;
+    let rest = a.replace(/[\s\-–—,;(\[]+$/, ''); if (rest.split('(').length > rest.split(')').length) rest += ')';
+    return { key, rest, tail: z.replace(/^[\s)\].,;:!|–—-]+/, '').trim() };
+  }
+  return { key: '', rest: s, tail: '' };
+}
+// Een los nummer zonder bundelnaam is een Opwekking-nummer: "Hart vol lof - 879" wordt "Hart vol lof - Opw 879"
+const PLAK_NR = '(?:(?:nr\\.?|no\\.|nummer)\\s*|#\\s*)?', PLAK_N = '0*(\\d{1,4})(?!\\d|[.,]\\d|:\\d{2}(?!\\d)|e\\b|ste\\b|de\\b|\\s*(?:x|keer|uur|u|min|minuten|liederen|liedjes|nummers|personen|mensen|coupletten|verzen|bpm|euro|%)(?!\\p{L}))';
+const PLAK_NUMS = [
+  new RegExp(`(?:^|(?<=[-–—|,(\\[]\\s*))${PLAK_NR}${PLAK_N}(?=\\s*(?:$|[-–—|,)\\]]|:\\s*\\d|(?:vers|vs)\\b))`, 'giu'), // een stukje met alleen het nummer
+  new RegExp(`^${PLAK_NR}${PLAK_N}[.:)]?\\s+(?=[\\p{L}"'“‘(])`, 'giu'), // vooraan
+  new RegExp(`(?<=[\\p{L}\\d'’!?.,")]\\s+)${PLAK_NR}${PLAK_N}(?=\\s*(?:$|[-–—|(:]))`, 'giu'), // achter de titel
+];
+const PLAK_REM = /\d\s*x(?!\p{L})|(?<!\p{L})(?:x\s*\d|refrein|couplet(?:ten)?|vers(?:en)?|brug|bridge|intro|outro|capo|bpm|tempo|rustig|zacht|snel|langzaam|herhal\p{L}*|begin(?:nen|t)?|eindig\p{L}*|einde|a ?capell?a|instrumentaal|medley|overgang|aansluitend|direct|meteen|eventueel|evt|misschien|optie|optioneel|reserve|alleen|samen|solo|piano|gitaar|of|ipv|met|naar|daarna|was)(?!\p{L})/iu;
+const PLAK_DATED = /(?<!\d)\d{1,2}[-\/.]\d{1,2}(?:[-\/.]\d{2,4})?(?!\d)|\d\s*(?:januari|jan|februari|feb|maart|mrt|april|apr|mei|juni|jun|juli|jul|augustus|aug|september|sept?|oktober|okt|november|nov|december|dec)(?!\p{L})/iu;
+function plakNum(s) {
+  if (PLAK_DATED.test(s) || PLAK_BIBLE.test(s)) return s;
+  for (const re of PLAK_NUMS) {
+    const ms = [...s.matchAll(re)].filter(m => +m[1] >= 1 && +m[1] <= 1500 && !/(?<!\p{L})(?:deel|versie|vers|couplet|refrein|brug|blok|capo|tempo|groep|x)\s*$/iu.test(s.slice(0, m.index)));
+    const m = ms.find(x => +x[1] > 20) || ms[0]; if (m) return s.slice(0, m.index) + 'Opw ' + m[1] + ' ' + s.slice(m.index + m[0].length);
+  }
+  return s;
+}
+// Waar het lied voor is, en regels die vanzelf geen lied zijn
+const PLAK_ROLE = /^(?:(?:\p{L}+[\s-]?)?(?:lied(?:eren)?|zang)|opening|intro|slot|afsluiting|begin|einde?|start|aanbidding|lofprijzing|worship|collecte|offer|zegen(?:bede)?|avondmaal|doop|kinderen|kindermoment|gebed|ministry|response|reactie|(?:na|voor|tijdens)\s+.{1,24}|(?:blok|deel|set)\s*\d*|extra|reserve|optie|optioneel|toegift|zingen)$/iu;
+const PLAK_LIED = /^((?:openings?|slot|begin|eind|start|intro|aanvangs|avondmaals?|collecte|kinder|zegen|antwoord)lied)\s+(?=[\p{Lu}\d"“'‘])/iu;
+const PLAK_READ = /^(?:(?:schrift|bijbel)?lezing|(?:bijbel)?lezen|(?:bijbel)?tekst|schrift|bijbel|preek|prediking|overdenking|verkondiging|thema|gelezen)(?!\p{L})/iu;
+const PLAK_NOTE = /^(?:korte?\s+|eerste\s+|tweede\s+)?(?:preek|prediking|overdenking|verkondiging|(?:schrift|bijbel)?lezing|bijbellezen|lezen|collecte|mededeling(?:en)?|afkondiging(?:en)?|aankondiging(?:en)?|welkom|votum|geloofsbelijdenis|belijdenis|avondmaal|doopdienst|kinder(?:moment|dienst|praatje)|getuigenis|pauze|koffie|spreker|voorganger|ouderling|zangers?|zangeres|geluid|techniek|beamer|aanvang|oefenen|soundcheck|repetitie|inzingen|kleding|tijdens|(?:na|voor)\s+(?:de\s+|het\s+)?(?:preek|avondmaal|dienst|gebed|collecte|lezing|zegen|doop))(?!\p{L})/iu;
+const PLAK_SOFT = /^(?:(?:slot|dank|voor)?gebed(?:en)?|bidden|offer|groet|wet|opening|zegen(?:bede)?|doop|dopen|stilte|zang|piano|gitaar|bas|drums|toetsen|band|muziek|leiding|thema|tekst|datum|tijd|locatie|kinderen)(?!\p{L})/iu; // kan ook het begin van een titel zijn
+const PLAK_GREET = /^(?:ho[ij]|hallo|he+y+|hai|goede(?:n|r)?\s?(?:morgen|middag|avond)|beste|lieve\s+(?:allemaal|mensen)|groet(?:en|jes)?|gr\.?$|mvg|liefs|fijne|tot\s+(?:zondag|morgen|dan|straks|zo)|alvast|bedankt|dank\s?je|hier(?:bij|onder)|hier\s+(?:de|zijn|komt|heb)|dit\s+(?:zijn|wordt|worden)|(?:de\s+)?(?:liederen|liedjes)|liedlijst|setlist|playlist|lijst|liturgie|orde\s+van\s+dienst|succes|let\s+op|graag|kunnen|ik\s+(?:heb|denk|stuur)|we\s+(?:beginnen|oefenen|doen|zingen))(?!\p{L})/iu;
+const PLAK_BIBLE = /(?<!\p{L})(?:[123]\s*)?(?:genesis|gen|exodus|leviticus|numeri|deuteronomium|jozua|richteren|ruth|samu[eë]l|koningen|kronieken|ezra|nehemia|ester|job|spreuken|prediker|hooglied|jesaja|jeremia|klaagliederen|ezechi[eë]l|dani[eë]l|hosea|jo[eë]l|amos|obadja|jona|micha|nahum|habakuk|sefanja|haggai|zacharia|maleachi|matte[uü]s|mattheus|mat|marcus|markus|lucas|lukas|johannes|joh|handelingen|romeinen|rom|korinthe|korintiërs|korinti[eë]rs|kor|galaten|efeziërs|efezi[eë]rs|efeze|filippenzen|kolossenzen|tessalonicenzen|timote[uü]s|titus|filemon|hebree[eë]n|jakobus|petrus|judas|openbaring(?:en)?)\.?\s+\d/iu;
+
+const plakTrim = t => { t = t.replace(/^[\s\-–—.:,;)\]|]+/, '').replace(/[\s\-–—,;:(\[|]+$/, ''); const q = t.match(/^["“”„'‘’](.+)["“”'‘’]$/); if (q) t = q[1]; const h = t.match(/^\(([^()]*)\)$/); return (h ? h[1] : t).trim(); };
+// Een stuk tekst in losse delen: streepjes met een spatie ernaast, en wat er tussen haakjes achter staat
+const plakParts = t => t.split(/\s+[-–—|]+\s*|\s*[-–—|]+\s+|;/).map(plakTrim).filter(Boolean).flatMap(x => {
+  const out = []; let m; while ((m = x.match(/^(.+?)\s*[(\[]([^()\[\]]+)[)\]]$/))) { out.unshift(plakTrim(m[2])); x = plakTrim(m[1]); }
+  return [x, ...out].filter(Boolean);
+});
+// Eén regel lezen alsof het een lied is. Meestal één lied, bij "Opw 252, 281 en 427" meer.
+function plakSongs(line) {
+  const urls = []; let role = '', s = line.replace(/\bhttps?:\/\/\S+/gi, u => { urls.push(u); return ' '; }).replace(/(?<=\p{L}.*)(?:(?<!\d)\s+\/\s+|\s+\/\s+(?!\d))/gu, ' - ').trim();
+  let { key, rest, tail } = plakKey(s); s = rest;
+  if (tail.endsWith(')') && !tail.includes('(')) tail = tail.slice(0, -1);
+  if (new RegExp(`^\\(?${PLAK_NR}\\d{1,4}\\)?$`, 'iu').test(tail)) { s += ' - ' + tail.replace(/[()]/g, ''); tail = ''; } // "Heer ik prijs in E - 430"
+  const cm = s.match(/^(\p{L}[^:]{0,38}?)\s*:\s*(.+)$/u);
+  if (cm && cm[1].split(' ').length <= 5 && cm[1].search(LIT_RE) < 0 && !/\d(?<!(?<!\d)\d{1,2}$)/.test(cm[1])) { role = cm[1]; s = cm[2]; }
+  else if (!cm && PLAK_LIED.test(s)) { role = s.match(PLAK_LIED)[1]; s = s.slice(role.length).trim(); }
+  s = s.replace(/,\s*(?=\d+\s*x(?!\p{L}))/giu, ' - ').replace(/(\p{Ll}\s+lied)\s+(?=\d)/u, '$1 - '); // "een nieuw lied 96" is geen Liedboek 96
+  if (/^\d{1,4}(?:\s*(?:,|&|\+|\/|en\b)\s*\d{1,4})*$/.test(s)) s = 'Opw ' + s;
+  const named = s.search(LIT_RE) >= 0; if (!named) s = plakNum(s);
+  const refs = litRefs(s), base = { b: '', num: '', verses: '', title: '', artist: '', rem: urls.join(' '), key, role };
+  if (refs.length > 1) return refs.map((r, i) => { const k = plakKey(r.title.replace(/(?:^|\s+)en$/i, '')); return { ...base, b: r.b, num: r.num, verses: r.verses, title: plakTrim(k.rest), key: k.key || key, role: role || r.role, rem: i ? '' : base.rem }; });
+  let parts;
+  if (refs.length) {
+    const r = refs[0], ms = [...s.matchAll(LIT_RE)], i = ms.findIndex(m => litBundle(m[1]) === r.b && String(+m[2]) === r.num), m = ms[i];
+    const before = s.slice(i > 0 ? ms[i - 1].index + ms[i - 1][0].length : 0, m.index), after = s.slice(m.index + m[0].length).replace(r.verses ? LIT_VERS : /^/, '');
+    const a = plakParts(before), z = plakParts(after);
+    if (named && !role && a.length === 1 && z.length && /[^\s\-–—,|(]\s*$/.test(before) && a[0].split(' ').length < 3) role = a.shift(); // "Zingen Opw 430 Heer ik prijs"
+    parts = [...a, ...z]; Object.assign(base, { b: r.b, num: r.num, verses: r.verses });
+  } else parts = plakParts(s);
+  if (!role && parts.length > 1 && PLAK_ROLE.test(parts[0])) role = parts.shift();
+  const [title = '', ...more] = parts, art = more.filter(x => !PLAK_REM.test(x)), rem = more.filter(x => PLAK_REM.test(x));
+  if (tail) for (const x of plakParts(tail)) (PLAK_REM.test(x) || /^[\p{Ll}\/→>]/u.test(x) ? rem : art).push(x);
+  return [{ ...base, role, title, artist: art.join(', '), rem: [...rem, ...urls].join(' · ') }];
+}
+// "1. Hart vol lof - 879": de 1 is een volgnummer. "430 Heer ik prijs": dat is het lied. Het verschil zie je aan de regels samen.
+const PLAK_ORD = /^(lied\s+|nr\.?\s*|nummer\s+)?\(?(\d{1,2})(?:(\s*[.):])(?:\s*(?=[^\d\s])|\s+(?=\d))|\s*[-–—]\s+|\s+)(?=\S)/i;
+function plakOrdinals(lines) {
+  const lead = lines.map(l => { const x = !PLAK_BIBLE.test(l) && !PLAK_DATED.test(l.slice(0, 16)) && l.match(PLAK_ORD); return x ? { n: +x[2], dot: !!x[3], lied: /^lied/i.test(x[1] || ''), rest: l.slice(x[0].length) } : null; });
+  const all = new Set(lead.filter(Boolean).map(x => x.n));
+  return lines.map((l, i) => {
+    const x = lead[i]; if (!x || /^(?:x|keer|uur|e|de|ste|min|minuten|personen|liederen|liedjes)(?!\p{L})/iu.test(x.rest)) return l;
+    const num = x.rest.search(LIT_RE) >= 0 || /(?<![\d.,:])\d{2,4}(?!\d|[.,:]\d|\s*(?:x|keer)\b)/.test(x.rest), near = all.has(x.n - 1) || all.has(x.n + 1), fits = x.n <= lines.length;
+    const ord = x.lied ? x.dot && /^\D/.test(x.rest) && (num || near) : x.dot ? fits || near || num : fits && (num || all.has(x.n === 1 ? 2 : x.n - 1));
+    return ord ? x.rest : l;
+  });
+}
+// De hele tekst in regels: elke regel een lied of een notitie
+function plakRows(text, idx) {
+  const lines = []; let more = false;
+  for (const l of String(text || '').slice(0, 400000).split(/\r\n?|\n|\u2028|\u2029/)) { const c = l.trim() && plakClean(l); if (!c) continue; if (lines.length === PLAK_MAX) { more = true; break; } lines.push(c); }
+  const rows = plakOrdinals(lines).map(l => {
+    const words = l.split(' ').length, long = l.length > PLAK_LINE, songs = long ? [{ b: '', num: '', verses: '', title: l.slice(0, 80), artist: '', rem: '', key: '', role: '' }] : plakSongs(l), r = songs[0], role = r.role;
+    const known = () => { const c = r.title && plakFind(r, idx); return !c || !c.length ? 0 : c[0].p; }; // 3 of 2: staat zo in je liedboek, 1: lijkt erop
+    let kind = '?';
+    if (long || !r.title && !r.num) kind = 'note';
+    else if (r.b !== 'opw' && !r.key && PLAK_BIBLE.test(l)) kind = 'note';
+    else if (PLAK_READ.test(l) && (!r.b || r.b === 'ps')) kind = 'note';
+    else if (/:$/.test(l) && !r.num && !r.key) kind = 'note';
+    else if (PLAK_NOTE.test(l) || (PLAK_SOFT.test(l) && (words <= 3 || PLAK_SOFT.test(role)))) kind = r.key || (r.num && +r.num > 20) ? 'song' : words > 3 && known() >= 2 ? 'song' : 'note';
+    else if (r.num || r.key) kind = 'song';
+    else if (known() >= 2) kind = 'song';
+    else if (PLAK_GREET.test(l) || PLAK_DATED.test(l) || /[?.]$/.test(l) || /https?:/.test(l) && !r.title || words > 12) kind = 'note';
+    else if (role ? PLAK_ROLE.test(role) : r.artist || known()) kind = 'song';
+    return { raw: l, songs, kind };
+  });
+  // Alleen titels onder elkaar? Dan zijn het liederen. Staan er bij de meeste liederen nummers of tonen, dan is een kale regel eerder een notitie.
+  const sure = rows.filter(r => r.kind === 'song').length, bare = rows.filter(r => r.kind === '?').length;
+  rows.forEach(r => { if (r.kind === '?') r.kind = sure >= bare || r.songs[0].role ? 'note' : 'song'; });
+  return { more, rows: rows.flatMap(r => r.kind === 'note' ? [{ ...r.songs[0], raw: r.raw, note: true }] : r.songs.map(s => ({ ...s, raw: r.raw, note: false })))
+    .map(r => ({ ...r, cands: [], pick: '', on: true, again: false, find: false, doubt: false, warn: '' })) };
+}
+
+/* Het lied erbij zoeken. Hoofdletters, accenten en leestekens tellen niet mee. p = 3: dezelfde titel, 2: een klein verschil, 1: lijkt erop. */
+const LIT_HEAD = new RegExp(`^\\s*(?:${LIT_BUNDLES.map(b => b[2]).join('|')})\\.?\\s*(?:nr\\.?|nummer)?\\s*0*\\d{1,4}(?!\\d)[\\s\\-–—.:)]*`, 'iu');
+const plakNorm = t => litNorm(String(t || '').replace(/&/g, ' en '));
+const plakPairs = q => { const g = new Set(); for (let i = 0; i < q.length - 1; i++) g.add(q.slice(i, i + 2)); return g; };
+const plakForm = t => { const w = plakNorm(t), q = w.replace(/ /g, ''); return { w, q, g: plakPairs(q) }; };
+function plakIndex() {
+  return S.songs.filter(s => mapOf(s) !== 'afspraken').map(s => {
+    const t = String(s.title || '').replace(LIT_HEAD, ''), forms = [t, t.replace(/\s*[(\[][^()\[\]]*[)\]]/g, ''), ...[...t.matchAll(/[(\[]([^()\[\]]+)[)\]]/g)].map(m => m[1]), ...t.split(/\s+[-–—\/|]\s+/)];
+    return { s, forms: [...new Set(forms.map(plakNorm))].filter(w => w.length > 1).map(plakForm), art: plakNorm(s.artist) };
+  });
+}
+const plakSim = (a, b) => { let n = 0; for (const x of a.g) if (b.g.has(x)) n++; return a.g.size + b.g.size ? 2 * n / (a.g.size + b.g.size) : 0; };
+// Aantal letters verschil, tot max
+function plakDist(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let p = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) { const c = [i]; for (let j = 1; j <= b.length; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); if (Math.min(...c) > max) return max + 1; p = c; }
+  return p[b.length];
+}
+function plakLike(q, x) {
+  let best = { p: 0, v: 0 }; const set = (p, v) => { if (p > best.p || (p === best.p && v > best.v)) best = { p, v }; };
+  for (const f of x.forms) {
+    if (f.q === q.q) return { p: 3, v: 1 };
+    const v = plakSim(q, f), n = q.q.length, max = n < 10 ? 0 : n < 24 ? 1 : n < 36 ? 2 : 3; // korte titels lijken al snel op elkaar
+    if (max && v > .6 && plakDist(q.q, f.q, max) <= max) { set(2, v); continue; }
+    const [a, b] = q.w.length < f.w.length ? [q.w, f.w] : [f.w, q.w];
+    if (a.length >= 5 && (b + ' ').startsWith(a + ' ')) set(1, .9); else if (a.length >= 8 && a.includes(' ') && ` ${b} `.includes(` ${a} `)) set(1, .8); else if (v >= .62) set(1, v);
+  }
+  return best;
+}
+const plakWords = t => new Set(t.split(' ').filter(w => w.length > 2));
+const plakShare = (a, b) => { const x = plakWords(a), y = plakWords(b); return x.size && y.size ? [...x].filter(w => y.has(w)).length / Math.min(x.size, y.size) : 0; };
+function plakSearch(t, idx) {
+  const q = plakForm(t); if (q.q.length < 2) return [];
+  return idx.map(x => ({ x, s: x.s, ...plakLike(q, x) })).filter(c => c.p).sort((a, b) => b.p - a.p || b.v - a.v || litRank(a.s) - litRank(b.s));
+}
+// Op titel. Staat er "Hillsong - Healer" in plaats van "Healer - Hillsong"? Dan is het tweede stuk de titel.
+function plakFind(r, idx) {
+  const c = plakSearch(r.title, idx); if (c[0]?.p === 3 || !r.artist) return c;
+  const whole = plakSearch(r.title + ' ' + r.artist, idx); if (whole[0]?.p === 3) return whole;
+  const turned = plakSearch(r.artist, idx); if (turned[0]?.p === 3) { [r.title, r.artist] = [r.artist, r.title]; return turned; }
+  return c;
+}
+function plakMatch(r, idx) {
+  r.zocht = true; r.cands = []; r.pick = r.warn = ''; r.doubt = false;
+  const uniq = l => [...new Set(l)], ask = (list, warn) => { r.cands = uniq(list).slice(0, 8); r.doubt = true; r.warn = warn; }, name = s => `“${s.title}”`;
+  const nums = r.b ? litCandidates({ ...r, title: '' }).sort((a, b) => litRank(a) - litRank(b)) : [];
+  if (nums.length) {
+    if (r.b !== 'opw' || !r.title) { r.cands = nums; r.pick = nums[0].id; return; }
+    const q = plakForm(r.title), w = r.artist ? plakForm(r.title + ' ' + r.artist) : q;
+    // hoort de titel in je tekst bij dit nummer? Een lied dat alleen "Opwekking 430" heet, past altijd.
+    const fit = nums.filter(s => { const x = idx.find(y => y.s === s); return !x?.forms.length || plakLike(q, x).p || plakLike(w, x).p || x.forms.some(f => plakShare(q.w, f.w) > .5); });
+    if (fit.length) { r.cands = fit; r.pick = fit[0].id; return; }
+    return ask([...plakFind(r, idx).filter(c => c.p > 1).map(c => c.s), ...nums], `Nummer ${r.num} is bij jou ${name(nums[0])}. Dat past niet bij de titel in je tekst.`);
+  }
+  const all = r.title ? plakFind(r, idx) : []; let top = all.filter(c => c.p === (all[0]?.p || 0));
+  if (!top.length) return;
+  if (top[0].p === 1) return ask(all.map(c => c.s).slice(0, 5), r.num ? `Nummer ${LIT_LABEL[r.b]} ${r.num} heb je niet. Bedoel je dit?` : 'Deze titel heb je niet precies zo. Bedoel je dit?');
+  const art = plakNorm(r.artist), same = art ? top.filter(c => c.x.art && plakShare(art, c.x.art) > .5) : []; if (same.length) top = same;
+  const list = top.map(c => c.s), n = uniq(list.map(s => normNum(s.number)).filter(Boolean)), a = uniq(top.map(c => c.x.art).filter(Boolean));
+  if (r.b === 'opw' && n.length && !n.includes(r.num)) return ask(list, `In je tekst staat nummer ${r.num}. Bij jou heeft ${name(list[0])} nummer ${n[0]}.`);
+  if (n.length > 1 || a.length > 1) return ask(list, 'Je hebt meer liederen met deze titel. Welke bedoel je?');
+  r.cands = uniq(list); r.pick = list[0].id;
+  if (top[0].p === 2) r.warn = 'De titel is bij jou net iets anders. Kijk of het klopt.';
+  else if (art && !same.length && a.length) r.warn = `Bij jou staat er een andere naam bij: ${list.find(s => s.artist)?.artist}.`;
+}
+
+/* De gevraagde toon. Alleen zetten als zeker is wat er gebeurt: de toon van het lied is bekend, en allebei majeur of allebei mineur
+   (een lied in Em dat "in G" moet, zegt te weinig). Anders komt de gevraagde toon erbij te staan. Het lied zelf verandert nooit. */
+const sameKey = (a, b) => !!a && !!b && a.endsWith('m') === b.endsWith('m') && NOTE_IDX[a.replace(/m$/, '')] === NOTE_IDX[b.replace(/m$/, '')];
+function plakSteps(song, key) { const k = songKey(song); return k && k.endsWith('m') === key.endsWith('m') ? stepsToKey(song, key) : null; }
+function plakKeyHtml(s, key) {
+  const from = s ? songKey(s) : ''; if (!s) return `Toon ${esc(key)}`;
+  const n = plakSteps(s, key); if (n === 0) return `Toon ${esc(key)}`;
+  if (n) return `Toon ${esc(key)} in deze playlist (bij jou staat het in ${esc(from)})`;
+  return from ? `Gevraagd: toon ${esc(key)}. Bij jou staat het in ${esc(from)}, dus dat kies je zelf. Het komt erbij te staan.` : `Gevraagd: toon ${esc(key)}. Van dit lied is de toon niet bekend, dus het komt erbij te staan.`;
+}
+// Wat er in de playlist komt: een lied (met toon, kopje en opmerking), of een notitie zodat de volgorde klopt
+// "Titel (met heel mijn hart)": wat zo in de titel van het lied zelf staat, is geen opmerking
+const plakNoot = (r, s) => s && r.rem && ` ${plakNorm(s.title)} `.includes(` ${plakNorm(r.rem)} `) ? '' : r.rem;
+function plakItem(r) {
+  if (r.note) return { type: 'note', text: r.raw };
+  const s = r.pick && songById(r.pick);
+  if (!s) return { type: 'note', text: [afsRefText(r), [r.role, r.artist, r.key && 'Toon ' + r.key].filter(Boolean).join(' · '), r.rem].filter(Boolean).join('\n') + `\n\n${r.cands.length ? 'Nog geen lied gekozen.' : 'Dit lied staat (nog) niet in je liedboek.'}` };
+  const n = r.key ? plakSteps(s, r.key) : 0, it = { type: 'song', songId: s.id, transpose: n || 0 };
+  if (n === null) it.wens = true; // de playlist laat dan de gevraagde toon zien
+  if (r.role) it.doel = r.role; // en waar het lied voor is
+  const rem = plakNoot(r, s); if (n === null || r.role || rem) afsApply(it, afsFields({ key: n === null ? r.key : '', section: r.role, text: rem }), 'tekst');
+  return it;
+}
+
+// Toetsenbord open? Dan past het venster in wat er boven overblijft, zodat de knoppen in beeld blijven
+function fitKeyboard(bg) {
+  const v = window.visualViewport, box = bg.firstChild; let was = 0; if (!v) return;
+  const fit = () => {
+    if (!bg.isConnected) { v.removeEventListener('resize', fit); v.removeEventListener('scroll', fit); return; }
+    const up = v.scale < 1.05 && innerHeight - v.height > 120; // anders: gewoon, of ingezoomd
+    const h = up ? v.height : innerHeight; box.classList.toggle('laag', h < 340); box.classList.toggle('krap', h < 260);
+    bg.style.height = up ? v.height + 'px' : ''; bg.style.top = up ? v.offsetTop + 'px' : ''; bg.style.bottom = up ? 'auto' : ''; box.style.maxHeight = up ? v.height - 8 + 'px' : '';
+    if (was && h < was - 60 && box.contains(document.activeElement)) document.activeElement.closest('[data-q]')?.scrollIntoView({ block: 'start' }); // het zoekveld niet achter de knoppen
+    was = h;
+  };
+  v.addEventListener('resize', fit); v.addEventListener('scroll', fit); fit();
+}
+// Het tekstvak. was: wat je eerder plakte en koos, als je terugkomt om de tekst te verbeteren.
+function plakDialog(was = {}) {
+  const m = modal(`<h2>Tekst plakken</h2>
+    <p class="muted" style="margin-top:0">Plak hier je lijstje, met elk lied op een eigen regel. Daarna zie je eerst wat ik herken.</p>
+    <textarea id="plTxt" aria-label="Je lijstje" spellcheck="false" placeholder="Heer ik prijs uw grote naam - 430 in E&#10;Psalm 42: 1, 3&#10;Slotlied: titel - artiest in D"></textarea>
+    <div class="actions stick"><button class="btn sec" data-close>Annuleren</button><button class="btn" id="plOk">Verder</button></div>`), box = $('#plTxt', m);
+  m.firstChild.classList.add('plak'); fitKeyboard(m); box.value = was.text || '';
+  setTimeout(() => { if (!box.isConnected) return; box.focus(); box.setSelectionRange(0, 0); box.scrollTop = 0; }, 50);
+  $('#plOk', m).onclick = () => {
+    const text = box.value, idx = plakIndex(), { rows, more } = plakRows(text, idx);
+    if (!rows.length) { box.focus(); return toast('Plak of typ eerst een lijstje'); }
+    // Een regel die hetzelfde bleef, houdt wat je er al bij koos
+    const kept = new Map(); (was.rows || []).forEach(r => kept.set(r.raw, [...(kept.get(r.raw) || []), r]));
+    const all = rows.map(r => { const k = kept.get(r.raw)?.shift(); if (k) return { ...k, find: false }; if (!r.note) plakMatch(r, idx); return r; });
+    const seen = new Set(); all.forEach(r => { r.again = !r.note && !!r.pick && seen.has(r.pick); if (r.pick) seen.add(r.pick); });
+    // Datum en naam uit een kopje ("Zondag 3 januari:"), niet uit de liederen of de tijd van het bericht
+    const heads = all.slice(0, Math.max(0, all.findIndex(r => !r.note))), kop = heads.find(r => PLAK_DATED.test(r.raw) && litDate(r.raw)), short = kop && kop.raw.length <= 60 && kop.raw.split(' ').length <= 7;
+    if (short && kop.kop === undefined) { kop.kop = true; kop.on = false; }
+    litDialog({ rows: all, plak: { text, more, idx, name: was.name || (short ? kop.raw.replace(/\s*:$/, '') : 'Zondagochtend'), date: was.date || (kop ? litDate(kop.raw) : '') || nextSunday() } });
   };
 }
 
