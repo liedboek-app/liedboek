@@ -502,6 +502,21 @@ summary.muted{padding:11px 0}
 .ink{position:absolute;inset:0;pointer-events:none;z-index:2}
 .ink canvas{position:absolute;left:0;pointer-events:none}
 .inkhost.drawing .ink{pointer-events:auto;touch-action:none;cursor:crosshair}
+/* verwijzingen: twee punten in de muziek, tik op het ene en je springt naar het andere */
+.links{position:absolute;inset:0;pointer-events:none;z-index:3}
+#pdfc:has(#pages[data-load]) .links{display:none}
+.inkhost.linking .links{pointer-events:auto;cursor:crosshair}
+.lk{position:absolute;width:32px;height:32px;margin:-16px 0 0 -16px;padding:0;border:2px solid #fff;border-radius:50%;background:var(--c);color:#fff;font:700 14px/1 var(--head);display:flex;align-items:center;justify-content:center;gap:1px;box-shadow:0 1px 4px rgba(20,33,61,.4);opacity:.88;pointer-events:auto;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.lk::before{content:'';position:absolute;inset:-8px;border-radius:50%}
+.lk i{font-style:normal;font-size:12px}
+.inkhost.drawing .lk{pointer-events:none;opacity:.4}
+.inkhost.linking .lk{touch-action:none;cursor:grab;opacity:1}
+.lk.wacht{animation:lkpuls 1s ease-in-out infinite alternate}
+.lk.hier{animation:lkhier 1.6s ease-out}
+@keyframes lkpuls{to{box-shadow:0 0 0 7px rgba(37,99,235,.3)}}
+@keyframes lkhier{0%,55%{box-shadow:0 0 0 14px var(--mark);opacity:1}}
+@media(prefers-reduced-motion:reduce){.lk.wacht{animation:none}.lk.hier{animation:lkhier 1.6s steps(1)}}
+.vbar .dbar .lkmsg{flex:1 1 0;min-width:0;white-space:normal;font-size:14px;font-weight:700;line-height:1.3;padding:6px 8px}
 canvas.inklive{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;z-index:3}
 .dbar{flex-basis:100%;display:flex;flex-wrap:wrap;gap:3px;align-items:center;background:var(--bg);border-radius:11px;padding:3px}
 #nbar .dbar{background:var(--card);box-shadow:0 0 0 1px var(--line)}
@@ -609,6 +624,7 @@ const ICONS = {
   write: '<g transform="rotate(45 12 12)"><path d="M10.2 3.4a1.8 1.8 0 0 1 3.6 0v12.3L12 21.8l-1.8-6.1z"/><path d="M10.2 15.7h3.6"/><path d="M12 6.2v2.6"/></g>', // styluspen
   down: '<path d="M12 3.5v12.5"/><path d="M7 11.5l5 5 5-5"/><path d="M6 20.5h12"/>',
   pause: '<rect x="6.5" y="5" width="3.6" height="14" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.9" y="5" width="3.6" height="14" rx="1.2" fill="currentColor" stroke="none"/>',
+  jump: '<circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="M5 12.5C5 3.5 19 3.5 19 12.5M15.5 9.5l3.5 3.5 3.5-3.5"/>',
   shrink: '<path d="M9 4v4a1 1 0 0 1-1 1H4M15 4v4a1 1 0 0 0 1 1h4M9 20v-4a1 1 0 0 0-1-1H4M15 20v-4a1 1 0 0 1 1-1h4"/>',
   expand: '<path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4"/>',
   keys: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 14v6M15 14v6"/><rect x="7.4" y="4" width="3.2" height="10" rx=".6" fill="currentColor" stroke="none"/><rect x="13.4" y="4" width="3.2" height="10" rx=".6" fill="currentColor" stroke="none"/>',
@@ -836,11 +852,17 @@ const DB = {
 const S = { songs: [], playlists: [], notes: [], settings: {} };
 // Kapotte of halve gegevens (bijv. uit een oude of vreemde backup) netjes maken, zodat geen enkel scherm erover struikelt
 const str = v => v == null ? '' : String(v);
+const okLink = l => !!l && [l.a, l.b].every(q => q && Number.isFinite(q.x) && Number.isFinite(q.y) && (q.i === undefined || Number.isInteger(q.i)));
+const hasLinks = s => Object.values(s.links || {}).some(l => l?.length);
 const NORM = {
   songs(x) {
     for (const k of ['title', 'artist', 'number', 'key', 'tempo', 'time', 'tags', 'content', 'notes', 'fileType']) x[k] = str(x[k]);
     if (!x.ink || typeof x.ink !== 'object' || Array.isArray(x.ink)) x.ink = {};
     for (const k of Object.keys(x.ink)) if (!Array.isArray(x.ink[k])) x.ink[k] = [];
+    if (x.links !== undefined) { // verwijzingen: per weergave (pdf, text, lyr) een lijst van twee punten
+      if (!x.links || typeof x.links !== 'object' || Array.isArray(x.links)) delete x.links;
+      else for (const k of Object.keys(x.links)) { const l = x.links[k]; if (!Array.isArray(l)) delete x.links[k]; else if (!l.every(okLink)) l.splice(0, l.length, ...l.filter(okLink)); } // zelfde lijst houden: daar wordt in geschreven
+    }
     x.capo = Math.max(0, Math.min(11, parseInt(x.capo) || 0));
     if (x.pages && !(Array.isArray(x.pages) && x.pages.length === 2 && x.pages.every(n => Number.isFinite(+n)))) delete x.pages;
     return x;
@@ -1682,6 +1704,80 @@ function createInk(host, strokes, onChange, opts = {}) {
   api.width = () => W;
   api.bottom = () => strokes.reduce((a, s) => { for (let i = 1; i < s.p.length; i += 3) a = Math.max(a, s.p[i]); return a; }, 0) * W;
   resize(); return api;
+}
+/* ---------- Verwijzingen: twee punten in de muziek. Tik op het ene punt en je springt naar het andere ----------
+   Op een PDF of foto staat een punt vast ten opzichte van de breedte, net als wat je schrijft. In de tekst hoort het bij een
+   regel (i = de hoeveelste), zodat het bij de goede regel blijft als je de letters groter maakt. */
+const LINK_COLORS = ['#2563eb', '#c2410c', '#15803d', '#7e22ce', '#be123c', '#0f766e'];
+function createLinks(host, list, byLine, { onChange, onState }) {
+  const layer = document.createElement('div'); layer.className = 'links'; host.appendChild(layer);
+  let first = null, editing = false, drag = null, flash = 0;
+  const r4 = v => Math.round(v * 10000) / 10000;
+  const lines = () => [...host.children].filter(e => !e.matches('.ink,.links,.inklive'));
+  const place = q => { // van bewaard punt naar plek op het scherm
+    const x = q.x * host.clientWidth; if (!byLine || q.i === undefined) return [x, q.y * host.clientWidth];
+    const all = lines(), el = all[Math.min(q.i, all.length - 1)]; if (!el) return [x, 0];
+    const r = el.getBoundingClientRect(); return [x, r.top - layer.getBoundingClientRect().top + q.y * r.height];
+  };
+  const point = (cx, cy) => { // en andersom
+    const b = layer.getBoundingClientRect(), W = host.clientWidth, x = r4(Math.max(0, Math.min(1, (cx - b.left) / W))), y = Math.max(0, Math.min(b.height, cy - b.top));
+    if (!byLine) return { x, y: r4(y / W) };
+    let best = 0, near = Infinity; const all = lines();
+    all.forEach((e, i) => { const r = e.getBoundingClientRect(), d = Math.max(r.top - b.top - y, y - (r.bottom - b.top), 0); if (d < near) { near = d; best = i; } });
+    const r = all[best]?.getBoundingClientRect(); return { x, i: best, y: r?.height ? r4(Math.max(0, Math.min(1, (y - (r.top - b.top)) / r.height))) : 0 };
+  };
+  const put = (el, q) => { const [x, y] = place(q); el.style.left = x + 'px'; el.style.top = y + 'px'; };
+  const layout = () => $$('.lk', layer).forEach(el => put(el, el._q));
+  const draw = () => {
+    layer.replaceChildren();
+    const add = (q, n, other) => {
+      const el = document.createElement('button'), down = other && place(other)[1] >= place(q)[1]; el.type = 'button'; el.className = 'lk' + (other ? '' : ' wacht'); el._q = q; el._n = n; el._other = other;
+      el.style.setProperty('--c', LINK_COLORS[n % LINK_COLORS.length]); el.innerHTML = `${n + 1}${other ? `<i>${down ? '↓' : '↑'}</i>` : ''}`;
+      el.setAttribute('aria-label', editing ? `Verwijzing ${n + 1}: slepen om te verplaatsen, tikken om te verwijderen` : `Verwijzing ${n + 1}: spring ${down ? 'verder' : 'terug'}`);
+      put(el, q); layer.appendChild(el);
+    };
+    list.forEach((l, n) => { add(l.a, n, l.b); add(l.b, n, l.a); });
+    if (first) add(first, list.length, null);
+  };
+  const jump = q => {
+    const el = $$('.lk', layer).find(e => e._q === q); if (!el) return;
+    const top = () => Math.max(0, ...$$('.top,.vbar', app).map(e => e.getBoundingClientRect().bottom));
+    autoHold = performance.now() + 700; // automatisch scrollen gaat vanaf het nieuwe punt verder
+    for (let i = 0; i < 2; i++) window.scrollTo(0, Math.max(0, window.scrollY + el.getBoundingClientRect().top - top() - Math.min(70, window.innerHeight * .1))); // twee keer: de balken staan pas na het scrollen op hun plek
+    clearTimeout(flash); $$('.hier', layer).forEach(e => e.classList.remove('hier')); void el.offsetWidth; el.classList.add('hier'); flash = setTimeout(() => el.classList.remove('hier'), 1700);
+  };
+  layer.addEventListener('pointerdown', e => {
+    const el = editing && e.isPrimary && !e.button && e.target.closest('.lk'); if (!el) return;
+    drag = { el, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false }; try { el.setPointerCapture(e.pointerId); } catch { }
+  });
+  layer.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return;
+    drag.moved = true; Object.assign(drag.el._q, point(e.clientX, e.clientY)); put(drag.el, drag.el._q);
+  });
+  let dragged = 0;
+  const drop = e => { if (!drag || e.pointerId !== drag.id) return; if (drag.moved) { dragged = performance.now(); if (drag.el._other) onChange(); draw(); } drag = null; };
+  layer.addEventListener('pointerup', drop); layer.addEventListener('pointercancel', drop);
+  layer.addEventListener('click', async e => {
+    e.stopPropagation(); const el = e.target.closest('.lk');
+    if (!editing) { if (el) { el.blur(); jump(el._other); } return; }
+    if (performance.now() - dragged < 400) return; // net versleept: geen tik
+    if (el) {
+      if (!el._other) { first = null; draw(); onState(); return; }
+      const l = list[el._n]; if (!await confirmBox(`Verwijzing ${el._n + 1} verwijderen?`, 'Beide punten gaan weg. De muziek zelf verandert niet.', 'Verwijderen')) return;
+      const i = list.indexOf(l); if (i >= 0) { list.splice(i, 1); onChange(); } draw(); onState(); return;
+    }
+    const q = point(e.clientX, e.clientY);
+    if (first) { list.push({ a: first, b: q }); first = null; onChange(); toast('Verwijzing gemaakt ✔'); } else first = q;
+    draw(); onState();
+  });
+  const ro = new ResizeObserver(() => requestAnimationFrame(layout)); ro.observe(host);
+  draw();
+  return {
+    waiting: () => !!first, count: () => list.length,
+    setEditing(on) { editing = on; first = null; drag = null; host.classList.toggle('linking', on); draw(); },
+    destroy() { ro.disconnect(); clearTimeout(flash); host.classList.remove('linking'); layer.remove(); },
+  };
 }
 function inkBarHtml() {
   const p = S.settings.ink;
@@ -3544,7 +3640,7 @@ VIEWS.split = async id => {
   const fallback = ['opwAk', 'opwBl'].includes(mapOf(song)) ? 'muziek' : mapOf(song);
   const defMap = pages.some(p => P[p].number) ? 'auto' : mapOf(song);
   const inLists = S.playlists.filter(p => p.items.some(i => i.songId === song.id));
-  const ownStuff = hasPostit(song) || Object.values(song.ink || {}).some(a => a?.length);
+  const ownStuff = hasPostit(song) || hasLinks(song) || Object.values(song.ink || {}).some(a => a?.length);
 
   $('#spWrap').innerHTML = `<p style="margin-top:0">Tik op de pagina waar een <b>nieuw lied begint</b>. Tik nog eens om die pagina bij het lied ervoor te voegen.</p>
     <p class="muted" style="margin-top:0;font-size:14px">${withText ? (useTitles ? 'Ik heb al gekeken waar de liederen beginnen en de titels ingevuld. Controleer het even.' : 'Nu is elke pagina een eigen lied. Hoort een pagina bij het lied ervoor? Tik erop.') : 'In deze PDF staat geen leesbare tekst (een scan): elke pagina is nu een eigen lied. Vul de titels zelf in.'}</p>
@@ -3734,7 +3830,7 @@ function openViewer(ctx) {
   const hasText = !!(song.content || '').trim();
   const isImg = (song.fileType || '').startsWith('image/');
   const zang = !!S.settings.zang; // zangersweergave: alleen de tekst, zonder akkoorden
-  const vs = { steps: item ? (item.transpose || 0) : 0, capo: song.capo || 0, chords: !zang, mode: 'text', auto: false, drawing: false };
+  const vs = { steps: item ? (item.transpose || 0) : 0, capo: song.capo || 0, chords: !zang, mode: 'text', auto: false, drawing: false, linking: false };
   // PDF tonen, tenzij getransponeerd of met capo: dan staan de juiste akkoorden alleen in de tekstweergave.
   // Zangers krijgen de tekst (zonder akkoorden) als die er is.
   vs.mode = song.pdfId && (!hasText || (!zang && song.textFromPdf && !vs.steps && !vs.capo)) ? 'pdf' : 'text';
@@ -3773,15 +3869,19 @@ function openViewer(ctx) {
     if (!vs.chords) return stripFooter(song.content); // zonder akkoorden hoeft er niets getransponeerd te worden
     const st = vs.steps - vs.capo; const k = baseKey ? keyAfter(baseKey, st) : ''; return transposeText(stripFooter(song.content), st, useFlat(k, song.content));
   };
-  let ink = null;
+  let ink = null, links = null;
+  const setLinking = on => { vs.linking = on; links?.setEditing(on); };
   const saveInk = debounce(() => saveSong(song), 600);
   const attachInk = host => {
     ink?.destroy(); song.ink ||= {};
     // Wat je schrijft hoort bij precies deze weergave: zonder akkoorden staat de tekst anders op het blad
     const k = vs.mode === 'pdf' && song.pdfId ? 'pdf' : vs.chords ? 'text' : 'lyr'; song.ink[k] ||= [];
     ink = createInk(host, song.ink[k], saveInk, { onPen: () => vs.drawing && drawBar() }); ink.setDrawing(vs.drawing);
+    links?.destroy(); links = null; if (host.id === 'sheet' && !hasText && !lyr) return; // nog geen muziek
+    const all = song.links ||= {}; all[k] ||= [];
+    links = createLinks(host, all[k], k !== 'pdf', { onChange: () => saveSong(song).catch(e => toast('Bewaren lukte niet: ' + e.message, 4000)), onState: () => vs.linking && drawBar() }); links.setEditing(vs.linking);
   };
-  cleanup.push(() => ink?.destroy());
+  cleanup.push(() => { ink?.destroy(); links?.destroy(); });
   // Ook op de tekst van de muzikale afspraak kun je schrijven en arceren. Dat hoort bij deze playlist, dus het staat bij de afspraak zelf.
   // Per breedte een eigen laag: op een smaller scherm lopen de regels anders en zou de arcering naast de woorden staan.
   let afsInk = null, afsRo = null;
@@ -3810,7 +3910,7 @@ function openViewer(ctx) {
       <div class="grp${vs.capo ? ' capo-on' : ''}"><select id="capo" title="Capo">${Array.from({ length: 10 }, (_, i) => `<option value="${i}" ${i === vs.capo ? 'selected' : ''}>${i ? 'Capo ' + i : 'Geen capo'}</option>`).join('')}</select></div>` : ''}
       ${textMode ? '<div class="grp"><button id="fDown" title="Kleiner">A−</button><button id="fUp" title="Groter">A+</button></div>' : ''}
       ${hasText && textMode ? `<div class="grp"><button id="chT" class="${vs.chords ? 'on' : ''}" title="${zang ? 'Zangersweergave staat aan. Tik om bij dit lied toch de akkoorden te zien.' : 'Akkoorden tonen/verbergen'}">Akk</button></div>` : ''}
-      <div class="grp"><button id="drawT" class="${vs.drawing ? 'on' : ''}" title="Schrijven met stylus" aria-label="Schrijven">${ico('write')}</button><button id="metroBtn" title="Metronoom">${METRO_ICON}${afsTempo() || songTempo(song) ? ' ' + esc(afsTempo() || songTempo(song)) : ''}</button><button id="chBook" title="Akkoordenboek: typ een akkoord en zie hoe je het speelt" aria-label="Akkoordenboek"><span class="chordico">${chordIco()}</span></button>
+      <div class="grp"><button id="drawT" class="${vs.drawing ? 'on' : ''}" title="Schrijven met stylus" aria-label="Schrijven">${ico('write')}</button><button id="linkT" class="${vs.linking ? 'on' : ''}" title="Verwijzing: spring met één tik naar een ander punt in de muziek" aria-label="Verwijzing">${ico('jump')}</button><button id="metroBtn" title="Metronoom">${METRO_ICON}${afsTempo() || songTempo(song) ? ' ' + esc(afsTempo() || songTempo(song)) : ''}</button><button id="chBook" title="Akkoordenboek: typ een akkoord en zie hoe je het speelt" aria-label="Akkoordenboek"><span class="chordico">${chordIco()}</span></button>
         <button id="auto" class="${vs.auto ? 'on' : ''}" title="Automatisch scrollen" aria-label="Automatisch scrollen">${ico(vs.auto ? 'pause' : 'down')}</button>${vs.auto ? `<button id="sDown">−</button><span class="muted" style="min-width:18px;text-align:center">${S.settings.speed}</span><button id="sUp">+</button>` : ''}</div>
       ${(hasText || lyr) && song.pdfId ? `<div class="grp"><button id="mT" class="${textMode ? 'on' : ''}">Tekst</button><button id="mP" class="${!textMode ? 'on' : ''}">${ATTACH_LABEL[attachKind(song)]}</button></div>` : ''}
       ${mapOf(song) === 'afspraken' ? `<div class="grp"><button id="mkPl" title="Maak een playlist van de liederen in deze liturgie">${ico('list', 20)} Playlist maken</button></div><div class="grp"><button id="afsDoc" title="De afspraken per lied koppelen aan een playlist">🎵 Afspraken koppelen</button></div>` : ''}
@@ -3820,7 +3920,7 @@ function openViewer(ctx) {
       ${shape && akk ? `<span class="muted" style="font-size:13px">grepen in ${esc(shape)}</span>` : ''}
       ${sheetBusy ? '<span class="muted" style="font-size:13px">Akkoorden zoeken…</span>' : ''}
       ${sheet && sheetSteps() ? `<span class="muted" id="shInfo" style="font-size:13px">${[sheet.notes && vs.steps ? 'Let op: alleen de akkoorden veranderen, de noten niet' : 'Blauw = aangepast akkoord', sheet.odd ? (sheet.scan ? 'Oranje ? = niet goed te lezen' : 'Niet alle akkoorden herkend: kijk het na') : sheet.scan ? 'Gelezen van een scan: kijk het na' : ''].filter(Boolean).join(' · ')}</span>` : ''}</div>
-      ${vs.drawing ? inkBarHtml() : ''}`;
+      ${vs.drawing ? inkBarHtml() : ''}${vs.linking ? `<div class="dbar"><span class="lkmsg" role="status">${links?.waiting() ? 'Tik nu op het punt waar je naartoe wilt springen' : links?.count() ? 'Tik op een nieuw punt. Een cirkel kun je verslepen, of aantikken om te verwijderen' : 'Tik op het punt waar je vandaan springt'}</span><button id="linkOk" class="txt">Klaar</button></div>` : ''}`;
     const on = (id, fn) => { const el = $('#' + id); if (el) el.onclick = fn; };
     on('tDown', () => setSteps(vs.steps - 1)); on('tUp', () => setSteps(vs.steps + 1));
     const cp = $('#capo'); if (cp) cp.onchange = async e => { vs.capo = +e.target.value; song.capo = vs.capo; await saveSong(song); toTextIfChanged(); drawKey(); };
@@ -3829,13 +3929,15 @@ function openViewer(ctx) {
     on('chT', () => { vs.chords = !vs.chords; drawAll(); });
     // de akkoorden zoals je ze nu speelt (met toon en capo), ook als ze even verborgen zijn
     on('chBook', () => chordBookDialog(hasText ? transposeText(song.content, vs.steps - vs.capo, useFlat(baseKey ? keyAfter(baseKey, vs.steps - vs.capo) : '', song.content)) : sheet ? transposeText(sheet.list.join(' '), sheetSteps(), useFlat(keyAfter(baseKey, sheetSteps()))) : ''));
-    on('drawT', () => { setDrawing(!vs.drawing); if (vs.drawing && !penSeen && S.settings.finger === 'auto') toast('Schrijf met je pen of vinger. Gum: 🧽 of de knop op je S Pen.', 3500); drawBar(); });
+    on('linkT', () => { if (vs.drawing) setDrawing(false); if (vs.auto) { vs.auto = false; stopAuto(); } setLinking(!vs.linking); drawBar(); });
+    on('linkOk', () => { setLinking(false); drawBar(); });
+    on('drawT', () => { if (vs.linking) setLinking(false); setDrawing(!vs.drawing); if (vs.drawing && !penSeen && S.settings.finger === 'auto') toast('Schrijf met je pen of vinger. Gum: 🧽 of de knop op je S Pen.', 3500); drawBar(); });
     on('metroBtn', () => Metro.open(song, afsTempo()));
     on('auto', () => { vs.auto = !vs.auto; vs.auto ? startAuto() : stopAuto(); drawBar(); });
     on('sDown', () => { S.settings.speed = Math.max(1, S.settings.speed - 1); saveSettings(); drawBar(); });
     on('sUp', () => { S.settings.speed = Math.min(10, S.settings.speed + 1); saveSettings(); drawBar(); });
     on('mT', () => { vs.mode = 'text'; drawAll(); }); on('mP', () => { vs.mode = 'pdf'; drawAll(); });
-    on('fs', () => { if (vs.drawing) { setDrawing(false); drawBar(); } setMusic(true); }); // zonder balk kun je de pen niet meer uitzetten
+    on('fs', () => { if (vs.drawing || vs.linking) { setDrawing(false); setLinking(false); drawBar(); } setMusic(true); }); // zonder balk kun je de pen niet meer uitzetten
     on('delDoc', async () => { if (!await confirmDeleteSong(song)) return; await deleteSong(song); toast('Verwijderd'); go('#/songs'); });
     on('afsDoc', () => afsFromDoc(song));
     on('mkPl', async () => { const b = $('#mkPl'); b.disabled = true; b.textContent = 'Zoeken…'; try { await liturgyPlaylist(song); } finally { if (alive) drawBar(); } });
@@ -3905,7 +4007,7 @@ function openViewer(ctx) {
 
   // Tik op een akkoord → grepen op de hals
   $('#body').addEventListener('click', e => {
-    if (vs.drawing) return; const el = e.target.closest('[data-c]'); if (!el) return;
+    if (vs.drawing || vs.linking) return; const el = e.target.closest('[data-c]'); if (!el) return;
     const c = stripParen(el.dataset.c); if (isChord(c)) chordPopup(c);
   });
   $('#noteBtn').onclick = openPostit;
@@ -3945,8 +4047,8 @@ function openViewer(ctx) {
   };
   const onKey = pedalHandler(pl ? goto : null, songEnd);
   document.addEventListener('keydown', onKey); cleanup.push(() => document.removeEventListener('keydown', onKey));
-  doubleTap(() => onKey.step(1, true), () => vs.drawing && fingerDraws());
-  if (pl) { swipeTurn(goto, () => vs.drawing); bindNums(pl, ctx.index); }
+  doubleTap(() => onKey.step(1, true), () => vs.linking || (vs.drawing && fingerDraws()));
+  if (pl) { swipeTurn(goto, () => vs.drawing || vs.linking); bindNums(pl, ctx.index); }
 }
 /* De knop Nummers in een playlist: even alle titels zien. Het lijstje gaat na 3 seconden vanzelf weg,
    of als je de knop loslaat wanneer je hem langer ingedrukt houdt. */
@@ -4149,7 +4251,7 @@ Opmerking: {c: 2x spelen}</div>
     const kind = fileKind(f); if (kind !== 'pdf' && kind !== 'image') return toast('Kies een PDF of een foto');
     const { id: fid, data } = await storeFile(f), old = song.pdfId; // eerst het nieuwe bewaren, dan pas het oude weg
     read(); delete song.pages; song.pdfId = fid; song.fileType = f.type || (kind === 'pdf' ? 'application/pdf' : 'image/jpeg'); delete song.srcHashes;
-    if (song.ink) song.ink.pdf = [];
+    if (song.ink) song.ink.pdf = []; if (song.links) delete song.links.pdf;
     if (!song.title || song.title === 'Zonder titel') { const m = parseFileName(f.name); song.title = m.title; song.number = song.number || m.number; }
     await saveSong(song); if (old) await releaseFile({ id: song.id, pdfId: old });
     if (kind === 'pdf' && !song.content.trim() && await confirmBox('Tekst ophalen?', 'Wil je proberen de akkoorden als tekst uit deze PDF te halen, zodat je kunt transponeren?', 'Ja', 'Nee')) {
@@ -4164,7 +4266,7 @@ Opmerking: {c: 2x spelen}</div>
   };
   const pd = $('#pdfDel'); if (pd) pd.onclick = async () => {
     if (!await confirmBox('Bestand verwijderen?', 'De PDF of foto wordt van dit lied verwijderd. De tekst blijft staan.', 'Verwijderen')) return;
-    const old = song.pdfId; read(); song.pdfId = null; song.fileType = ''; song.srcHashes = []; song.textFromPdf = false; delete song.pages; if (song.ink) song.ink.pdf = []; await saveSong(song); await releaseFile({ id: song.id, pdfId: old }); VIEWS.edit(song.id);
+    const old = song.pdfId; read(); song.pdfId = null; song.fileType = ''; song.srcHashes = []; song.textFromPdf = false; delete song.pages; if (song.ink) song.ink.pdf = []; if (song.links) delete song.links.pdf; await saveSong(song); await releaseFile({ id: song.id, pdfId: old }); VIEWS.edit(song.id);
   };
   const del = $('#del'); if (del) del.onclick = async () => {
     if (!await confirmDeleteSong(song)) return;
@@ -4656,6 +4758,7 @@ const MANUAL = [
     <li><b>A− A+</b>: letters kleiner of groter.</li>
     <li><b>Akk</b>: akkoorden tonen of verbergen.</li>
     <li><b>Pen</b>: schrijven op het blad (zie <i>Schrijven met je stylus</i>).</li>
+    <li><b>Verwijzing</b> (de boog met twee punten): handig bij een herhaling of coda. Tik op de knop, tik op het punt waar je vandaan springt en daarna op het punt waar je naartoe wilt. Tik op <b>Klaar</b>. Tik je tijdens het spelen op een van de twee cirkels, dan spring je meteen naar de andere. Je kunt meer verwijzingen maken: elk paar heeft een eigen nummer en kleur. Verplaatsen of verwijderen? Tik weer op de knop en versleep de cirkel, of tik erop. De tekst en de PDF hebben elk hun eigen verwijzingen.</li>
     <li><b>Metronoom</b>: het getal ernaast is het tempo van het lied (tellen per minuut).</li>
     <li><b>Grepen-knop</b>: het akkoordenboek. Typ een akkoord, of tik op een akkoord uit dit lied.</li>
     <li><b>Pijl omlaag</b>: automatisch scrollen. Met − en + regel je de snelheid.</li>
@@ -5774,7 +5877,7 @@ const GENERIC_TITLES = new Set(['lied', 'nieuw lied', 'zonder titel', 'welkom in
 const dupTitle = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .replace(/^\s*(?:opwekking|opw)\.?\s*\d+\s*/, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const songHasText = s => !!(s.content || '').trim();
-const hasInk = s => !!(s.ink && Object.values(s.ink).some(a => a && a.length));
+const hasInk = s => !!(s.ink && Object.values(s.ink).some(a => a && a.length)) || hasLinks(s);
 const playlistUses = s => S.playlists.reduce((n, p) => n + p.items.filter(i => i.songId === s.id).length, 0);
 // Groepen liederen die op elkaar lijken: precies hetzelfde bestand (en paginabereik), of in dezelfde map hetzelfde nummer of dezelfde titel.
 // Akkoorden en Bladmuziek met hetzelfde nummer zijn bewust twee versies, die gelden dus niet als dubbel.
@@ -5812,6 +5915,11 @@ function addInk(k, kind, strokes) { // strepen erbij, dezelfde streep niet dubbe
   const a = (k.ink ||= {})[kind] ||= [], have = new Set(a.map(x => JSON.stringify(x)));
   a.push(...structuredClone((strokes || []).filter(x => !have.has(JSON.stringify(x)))));
 }
+function addLinks(k, o, kind) { // verwijzingen erbij, dezelfde niet dubbel
+  const from = o.links?.[kind]; if (!from?.length) return;
+  const a = (k.links ||= {})[kind] ||= [], have = new Set(a.map(x => JSON.stringify(x))), extra = from.filter(x => !have.has(JSON.stringify(x)));
+  a.push(...structuredClone(extra));
+}
 async function sameSheet(a, b) { // precies hetzelfde blad? Dan past het schrijfwerk ook
   if (!a.pdfId || !b.pdfId || String(a.pages || '') !== String(b.pages || '')) return false;
   if (a.pdfId === b.pdfId) return true;
@@ -5822,15 +5930,15 @@ async function mergePlan(keep, others) {
   const k = setMap(structuredClone(keep), mapOf(keep)), taken = new Set(), lost = []; // het lied blijft in zijn eigen map
   for (const o of others) {
     const had = { pdf: !!k.pdfId, text: songHasText(k) };
-    if (had.pdf && o.ink?.pdf?.length) { if (await sameSheet(k, o)) { addInk(k, 'pdf', o.ink.pdf); taken.add('wat je erop schreef'); } else lost.push(o); }
-    if (had.text && (o.ink?.text?.length || o.ink?.lyr?.length)) {
-      if ((k.content || '').trim() === (o.content || '').trim()) { addInk(k, 'text', o.ink.text); addInk(k, 'lyr', o.ink.lyr); taken.add('wat je erop schreef'); } else lost.push(o);
+    if (had.pdf && (o.ink?.pdf?.length || o.links?.pdf?.length)) { if (await sameSheet(k, o)) { addInk(k, 'pdf', o.ink?.pdf); addLinks(k, o, 'pdf'); taken.add('wat je erop schreef'); } else lost.push(o); }
+    if (had.text && ['text', 'lyr'].some(q => o.ink?.[q]?.length || o.links?.[q]?.length)) {
+      if ((k.content || '').trim() === (o.content || '').trim()) { addInk(k, 'text', o.ink?.text); addInk(k, 'lyr', o.ink?.lyr); addLinks(k, o, 'text'); addLinks(k, o, 'lyr'); taken.add('wat je erop schreef'); } else lost.push(o);
     }
     if (!k.pdfId && o.pdfId) {
       k.pdfId = o.pdfId; k.fileType = o.fileType; if (o.pages) k.pages = o.pages; else delete k.pages;
-      (k.ink ||= {}).pdf = structuredClone(o.ink?.pdf || []); taken.add(ATTACH_LABEL[attachKind(o)] || 'bestand');
+      (k.ink ||= {}).pdf = structuredClone(o.ink?.pdf || []); if (k.links) delete k.links.pdf; addLinks(k, o, 'pdf'); taken.add(ATTACH_LABEL[attachKind(o)] || 'bestand');
     }
-    if (!songHasText(k) && songHasText(o)) { k.content = o.content; k.textFromPdf = !!o.textFromPdf; (k.ink ||= {}).text = structuredClone(o.ink?.text || []); k.ink.lyr = structuredClone(o.ink?.lyr || []); taken.add('tekst met akkoorden'); }
+    if (!songHasText(k) && songHasText(o)) { k.content = o.content; k.textFromPdf = !!o.textFromPdf; (k.ink ||= {}).text = structuredClone(o.ink?.text || []); k.ink.lyr = structuredClone(o.ink?.lyr || []); if (k.links) { delete k.links.text; delete k.links.lyr; } addLinks(k, o, 'text'); addLinks(k, o, 'lyr'); taken.add('tekst met akkoorden'); }
     const on = String(o.notes || '').trim(), kn = String(k.notes || '').trim();
     if (on && !kn.includes(on)) { k.notes = kn ? kn + '\n\n' + on : on; taken.add('post-it'); }
     if (o.postitInk?.length && JSON.stringify(o.postitInk) !== JSON.stringify(k.postitInk)) { // geschreven post-its onder elkaar
