@@ -2974,7 +2974,7 @@ function pasteDialog(prefill = '') {
     <div class="actions"><button class="btn sec" data-close>Annuleren</button><button class="btn" id="pasteOk">Opslaan</button></div>`);
   bindMapChoice(m, 'pMap');
   $('#pasteOk', m).onclick = async () => {
-    const t = $('#pasteTxt', m).value; if (!t.trim()) { $('#pasteTxt', m).focus(); return toast('Plak of typ eerst een lied'); }
+    const t = $('#pasteTxt', m).value, got = t.match(LINK_RE); if (got) return openLink(got[1]); if (!t.trim()) { $('#pasteTxt', m).focus(); return toast('Plak of typ eerst een lied'); }
     const s = parsePasted(t), pm = $('input[name=pMap]:checked', m)?.value || 'auto'; if (pm === 'afspraken') asDocument(s, t);
     setMap(s, importMap(pm, s.number, true));
     await saveSong(s); closeModal(); go('#/song/' + s.id);
@@ -3579,7 +3579,7 @@ VIEWS.inbox = async () => {
   let items = []; try { items = await takeInbox(); } catch (e) { console.warn(e); }
   const files = items.filter(i => i.data).map(i => new File([i.data], i.name, { type: i.type }));
   const texts = items.filter(i => i.text).map(i => i.text);
-  if (files.length) importDialog(files); else if (texts.length) pasteDialog(texts.join('\n\n')); else toast('Er is niets ontvangen');
+  if (files.length) importDialog(files); else if (LINK_RE.test(texts.join('\n'))) openLink(texts.join('\n').match(LINK_RE)[1]); else if (texts.length) pasteDialog(texts.join('\n\n')); else toast('Er is niets ontvangen');
 };
 
 /* ---------- Bundel-PDF opknippen in losse liederen ---------- */
@@ -4056,7 +4056,7 @@ function openViewer(ctx) {
 const NUMS_BTN = '<button class="btn sec" id="nums">Nummers</button>', NUMS_MS = 3000;
 function playTitles(pl) {
   return pl.items.map((it, i) => {
-    if (it.type === 'note') return { i, t: /Dit lied staat \(nog\) niet in je liedboek|Nog geen lied gekozen/.test(it.text || '') ? it.text.split('\n')[0].trim() : '' }; // een lied dat nog ontbreekt hoort er wel bij, een gewone notitie niet
+    if (it.type === 'note') return { i, t: NOG_NIET.test(it.text || '') ? it.text.split('\n')[0].trim() : '' }; // een lied dat nog ontbreekt hoort er wel bij, een gewone notitie niet
     const s = songById(it.songId); return { i, t: s && mapOf(s) !== 'afspraken' ? s.title : '' };
   }).filter(x => x.t);
 }
@@ -4365,12 +4365,91 @@ VIEWS.playlists = () => {
   draw();
 };
 /* ---------- Playlist delen: WhatsApp, e-mail, kopiëren, of met bladmuziek ---------- */
-// Alleen nummer en titel: toon, tempo, volgorde en notities blijven in Liedboek zelf
+// In het leesbare lijstje staan alleen nummer en titel. Toonsoorten en notities gaan alleen mee in de link (playlistLink), als je dat aanvinkt.
 function playlistText(pl) {
   const songs = pl.items.filter(it => it && it.type !== 'note').map(it => songById(it.songId)).filter(s => s && mapOf(s) !== 'afspraken');
   const lines = songs.map((s, i) => `${i + 1}. ${s.number ? 'Opw ' + s.number + ' – ' : ''}${s.title || '?'}`);
   return `${pl.name}${pl.date ? ' – ' + niceDate(pl.date) : ''}\n\n${lines.join('\n')}`.trim();
 }
+/* ---------- Playlist als link ----------
+   De hele playlist zit in de link zelf, achter de #. Dat stuk stuurt een browser nooit naar een server.
+   Er gaat geen bladmuziek of liedtekst mee: de app van de ontvanger zoekt de liederen in zijn eigen bibliotheek.
+   Opbouw: soort (1 = ingepakt, 0 = niet), de gegevens, en 4 tekens controle. Zo merkt de app het als een link onderweg is afgekapt. */
+const LINK_RE = /#\/deel\/([\w-]+)/, LINK_MAX = 300000, LINK_LONG = 2000;
+const NOG_NIET = /Dit lied staat \(nog\) niet in je liedboek|Nog geen lied gekozen/;
+const linkSum = t => { let h = 7; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) % 1679616; return h.toString(36).padStart(4, '0'); };
+async function pipeBytes(bytes, stream) {
+  const rd = new Blob([bytes]).stream().pipeThrough(stream).getReader(), parts = []; let n = 0;
+  for (let x; !(x = await rd.read()).done;) { n += x.value.length; if (n > LINK_MAX) { rd.cancel().catch(() => { }); throw new Error('te groot'); } parts.push(x.value); }
+  return new Uint8Array(await new Blob(parts).arrayBuffer());
+}
+// Eén lied: [nummer, titel, artiest, toon, waar het voor is, opmerking]. Een notitie is gewone tekst.
+function linkItem(it, extra) {
+  const song = (num, title, ...more) => { const a = [num, title, ...more].map(x => x || ''); while (a.length > 2 && !a.at(-1)) a.pop(); return a; };
+  const split = t => { const x = litRefs(t)[0]; return x && t.search(LIT_RE) === 0 ? [x.b + x.num, x.title] : ['', t]; };
+  if (it.type === 'note') {
+    const t = (it.text || '').trim(), l = t.split('\n');
+    if (NOG_NIET.test(t)) return song(...split(l[0].trim()), '', extra ? (t.match(/(?:^|· )Toon (\S+)$/m) || [])[1] : ''); // een lied dat jij mist, heeft de ander misschien wel
+    return extra && t ? t : null;
+  }
+  const s = songById(it.songId); if (!s || mapOf(s) === 'afspraken') return null;
+  const m = mapOf(s), nr = (m === 'opwAk' || m === 'opwBl') && /^\d{1,4}$/.test(normNum(s.number)) ? 'opw' + normNum(s.number) : '', [n2, t2] = nr ? ['', s.title] : split(s.title || '');
+  const k = songKey(s), st = it.transpose || 0, key = it.wens && it.afspraak?.key ? it.afspraak.key : k ? keyAfter(k, st) : '';
+  return song(nr || n2, t2, s.artist, ...(extra ? [key, it.doel, !key && st ? `Toon ${st > 0 ? '+' : ''}${st}` : ''] : []));
+}
+async function playlistLink(pl, extra) {
+  const json = JSON.stringify([pl.id, pl.name, pl.date, extra ? (pl.notes || '').trim() : '', pl.items.map(it => it && linkItem(it, extra)).filter(Boolean)]);
+  let b = new TextEncoder().encode(json), kind = '0';
+  if ('CompressionStream' in window) try { b = await pipeBytes(b, new CompressionStream('deflate-raw')); kind = '1'; } catch (e) { console.warn(e); }
+  let bin = ''; for (const c of b) bin += String.fromCharCode(c);
+  const code = kind + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return `${location.origin}${location.pathname.replace(/index\.html$/, '')}#/deel/${code}${linkSum(code)}`;
+}
+// De link weer uitpakken. Hij komt van buiten: alles wordt nagekeken en ingekort voor we er iets mee doen.
+async function readLink(full) {
+  const code = full.slice(0, -4); if (code.length < 2 || linkSum(code) !== full.slice(-4)) throw new Error('niet heel');
+  let b = Uint8Array.from(atob(code.slice(1).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  if (code[0] === '1') { if (!('DecompressionStream' in window)) throw new Error('oud'); b = await pipeBytes(b, new DecompressionStream('deflate-raw')); }
+  else if (code[0] !== '0') throw new Error('nieuw');
+  const [id, name, date, notes, items] = JSON.parse(new TextDecoder().decode(b)); if (!Array.isArray(items)) throw new Error('geen lijst');
+  const line = (x, n = 200) => (typeof x === 'string' ? x : '').replace(/\s+/g, ' ').trim().slice(0, n), long = x => (typeof x === 'string' ? x : '').slice(0, 20000);
+  const rows = items.slice(0, PLAK_MAX).map(x => {
+    const base = { b: '', num: '', verses: '', title: '', artist: '', key: '', role: '', rem: '', raw: '', note: false, cands: [], pick: '', on: true, again: false, find: false, doubt: false, warn: '' };
+    if (typeof x === 'string') return { ...base, note: true, raw: long(x) };
+    if (!Array.isArray(x)) return null;
+    const m = line(x[0]).match(/^([a-z]+)(\d{1,4})$/), ok = m && LIT_LABEL[m[1]] && Object.hasOwn(LIT_LABEL, m[1]), title = line(x[1]);
+    return ok || title ? { ...base, b: ok ? m[1] : '', num: ok ? m[2] : '', title, artist: line(x[2]), key: plakToon(line(x[3], 20)), role: line(x[4], 60), rem: line(x[5]) } : null;
+  }).filter(Boolean);
+  if (!rows.length) throw new Error('leeg');
+  return { id: line(id, 60), name: line(name, 120) || 'Playlist', date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : '', notes: long(notes), rows };
+}
+async function openLink(code, ask = false) {
+  if ($('#modalBg')?.dataset.busy) return toast('Liedboek is nog bezig. Tik straks opnieuw op de link.', 4000);
+  let d; try { d = await readLink(code); } catch (e) {
+    console.warn(e);
+    return toast(e.message === 'oud' ? 'Deze browser is te oud voor deze link. Werk hem bij en probeer het opnieuw.' : e.message === 'nieuw' ? 'Deze link is van een nieuwere versie. Sluit Liedboek helemaal af en open hem opnieuw.' : e.message === 'leeg' ? 'In deze playlist staan geen liederen.' : 'Deze link is niet compleet. Vraag of de playlist opnieuw gestuurd kan worden.', 6000);
+  }
+  const show = () => {
+    const idx = plakIndex(), seen = new Set();
+    d.rows.forEach(r => { if (!r.note) plakMatch(r, idx); r.again = !!r.pick && seen.has(r.pick); if (r.pick) seen.add(r.pick); });
+    litDialog({ rows: d.rows, plak: { link: d.id || 'link', text: '', idx, name: d.name, date: d.date, notes: d.notes } });
+  };
+  if (!ask || !APPLE_TOUCH || isStandalone()) return show();
+  // Op een iPhone of iPad opent een link altijd in de browser, en die heeft een andere opslag dan de app op het beginscherm
+  const m = modal(`<h2>🎵 ${esc(d.name)}</h2>
+    <p style="margin-top:0">Staat Liedboek als app op je beginscherm? Dan staan je liederen dáár. Een link opent hier in de browser.</p>
+    <button class="btn block" id="lkCopy">📋 Kopieer voor de app</button>
+    <p class="muted" id="lkHow" style="font-size:14px;margin:0 0 14px">Open daarna Liedboek op je beginscherm. Tik op <b>Playlists → ＋ → Tekst plakken</b>, plak en tik op <b>Verder</b>.</p>
+    <button class="btn sec block" id="lkHere">Hier in de browser openen</button>
+    <div class="actions"><button class="btn sec" data-close>Sluiten</button></div>`);
+  $('#lkHere', m).onclick = show;
+  $('#lkCopy', m).onclick = async () => {
+    const url = `${location.origin}${location.pathname}#/deel/${code}`;
+    try { await navigator.clipboard.writeText(url); $('#lkCopy', m).textContent = '✔ Gekopieerd. Open nu de app'; }
+    catch { $('#lkHow', m).innerHTML = 'Kopiëren lukte niet vanzelf. Houd het bericht in WhatsApp ingedrukt, kies <b>Kopieer</b> en plak dat in de app bij <b>Playlists → ＋ → Tekst plakken</b>.'; }
+  };
+}
+VIEWS.deel = (code = '') => { history.replaceState(null, '', '#/playlists'); route(); openLink(code, true); };
 /* ---------- Tekst als PDF ----------
    Een eenvoudige PDF, op het apparaat zelf gemaakt. De tekst staat er ook letterlijk in (LiedboekTekst), want op papier worden lange
    regels afgebroken en vallen emoji weg. Zo leest de app hem later precies terug. Elk ander programma ziet gewoon een PDF met tekst. */
@@ -4446,13 +4525,13 @@ const shareBtns = () => `<div class="row-actions">
     <button class="btn sec" id="shCopy">📋 Kopiëren</button>
     ${navigator.share ? '<button class="btn sec" id="shOther">Andere app…</button>' : ''}
   </div>`;
-function bindShare(m, subject) {
-  const txt = () => $('#shTxt', m).value;
+function bindShare(m, subject, tail = () => '') { // tail: wat er onder de tekst bij komt (de link)
+  const txt = () => $('#shTxt', m).value.trimEnd() + tail();
   const links = () => {
     $('#shWa', m).href = 'https://wa.me/?text=' + encodeURIComponent(txt());
     $('#shMail', m).href = 'mailto:?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(txt());
   };
-  links(); $('#shTxt', m).oninput = links;
+  links(); $('#shTxt', m).oninput = links; txt.links = links;
   $('#shCopy', m).onclick = async () => {
     try { await navigator.clipboard.writeText(txt()); toast('Gekopieerd – plak het waar je wilt'); }
     catch { $('#shTxt', m).select(); toast('Selecteer de tekst en kies Kopiëren'); }
@@ -4513,12 +4592,23 @@ function sharePlaylist(pl) {
   const m = modal(`<h2>Playlist delen</h2>
     <p class="muted" style="margin-top:0">Dit wordt verstuurd. Je kunt de tekst hier nog aanpassen.</p>
     <textarea id="shTxt" style="min-height:28vh">${esc(playlistText(pl))}</textarea>
+    <label class="pick" style="margin-top:10px"><input type="checkbox" id="shLink" checked><span><b>🔗 Link naar Liedboek meesturen</b><br><small class="muted">De ander tikt erop en kan de playlist meteen bewaren.</small></span></label>
+    <label class="pick" id="shExtraRow"><input type="checkbox" id="shExtra" checked><span>Toonsoorten en notities in de link zetten<br><small class="muted">Ook de algemene aantekeningen. Muzikale afspraken gaan niet mee.</small></span></label>
+    <p class="muted" id="shLang" hidden style="margin:0 0 8px;font-size:13px">De link is erg lang door de notities. Werkt hij bij de ander niet? Zet dan het vinkje bij toonsoorten en notities uit.</p>
     ${shareBtns()}
     ${withFile.length ? `<div class="card" style="margin:14px 0 0"><b>📎 Bladmuziek meesturen</b>
       <p class="muted" style="margin:6px 0 0;font-size:13px">Stuur de ${withFile.length === 1 ? 'PDF van het lied' : `PDF's en foto's van ${withFile.length} liederen`} mee. Kies daarna WhatsApp, Gmail of een andere app.${withFile.some(s => s.pages) ? ' Opgeknipte liederen gaan mee als de hele PDF waar ze uit komen (die één keer).' : ''}</p>
       <div class="row-actions"><button class="btn sec" id="shFiles" disabled>Bestanden klaarzetten…</button></div></div>` : ''}
     <div class="actions"><button class="btn sec" data-close>Sluiten</button></div>`);
-  const txt = bindShare(m, subject);
+  let link = '', turn = 0;
+  const txt = bindShare(m, subject, () => link && `\n\n🎵 Open in Liedboek:\n${link}`);
+  const relink = async () => {
+    const on = $('#shLink', m).checked, extra = $('#shExtra', m).checked, my = ++turn; $('#shExtraRow', m).hidden = !on;
+    const l = on && pl.items.length ? await playlistLink(pl, extra).catch(e => { console.warn(e); toast('De link maken lukte niet'); return ''; }) : '';
+    if (my !== turn || !m.isConnected) return;
+    link = l; $('#shLang', m).hidden = !extra || l.length <= LINK_LONG; txt.links();
+  };
+  $('#shLink', m).onchange = $('#shExtra', m).onchange = relink; relink();
   if (!withFile.length) return;
   // De bestanden alvast klaarzetten, zodat delen meteen kan na de tik
   let files = [];
@@ -4793,7 +4883,11 @@ const MANUAL = [
     <li>Elk lied onthoudt in de playlist <b>zijn eigen toonsoort</b>. Het lied zelf verandert niet.</li>
     <li>Tik op <b>Start</b> om te spelen. Onderin staan het vorige en het volgende lied: tik erop om te bladeren. Het kan ook door opzij te vegen, of met een bladerpedaal (zie hieronder).</li>
     <li>Even zien wat er nog komt? Tik bovenin op <b>Nummers</b>. Je ziet dan 3 seconden alle titels. Houd de knop ingedrukt om ze langer te zien.</li>
-    <li>Met de deelknop stuur je de lijst via WhatsApp of e-mail. De bladmuziek kan ook mee.</li>
+    <li><b>Delen:</b> met de deelknop stuur je de lijst via WhatsApp of e-mail. Er staat een link onder. Tikt de ander daarop, dan ziet hij de playlist in zijn eigen Liedboek en kiest hij <b>Bewaren</b>. Toonsoorten en notities gaan mee, tenzij je dat uitvinkt. Iedereen die de link heeft, kan de playlist lezen.</li>
+    <li><b>Een link gekregen?</b> De app zoekt de liederen in jouw bibliotheek. Heb je een lied niet, dan komt de titel als notitie op de goede plek. De bladmuziek zit niet in de link, maar kan bij het delen apart mee.${PER(
+      'Staat Liedboek als app op je toestel? Dan opent de link meestal vanzelf in de app.',
+      'De link opent in de browser, niet in de app op je beginscherm. Kies daar <b>Kopieer voor de app</b>. Open dan de app en kies <b>Playlists → ＋ → Tekst plakken</b>. Het hele bericht uit WhatsApp plakken kan ook.',
+      '')}</li>
     <li>De muzikale afspraken van alle liederen delen? Tik op <b>📋 Alle afspraken</b> (zie hieronder).</li>
     <li>Playlist weg? Veeg hem naar links en tik op <b>Verwijderen</b>.</li></ul>`],
   ['🎵', 'Muzikale afspraken en liturgie', `<ul>
@@ -5178,23 +5272,23 @@ async function liturgyPlaylist(doc, auto = false) {
 function litDialog({ rows, doc = null, auto = false, text = '', plak = null }) {
   const id = uid(); // één keer: twee keer snel tikken maakt dan geen twee playlists
   const both = rows.some(r => r.cands.some(s => mapOf(s) === 'opwAk') && r.cands.some(s => mapOf(s) === 'opwBl'));
-  const old = doc && S.playlists.find(p => p.fromDoc === doc.id);
+  const link = plak?.link, old = doc ? S.playlists.find(p => p.fromDoc === doc.id) : link && S.playlists.find(p => p.fromLink === link || p.id === link);
   const songText = s => `${s.number ? s.number + ' ' : ''}${s.title}${plak && s.artist ? ' – ' + s.artist : ''} · ${mapShort(mapOf(s))}${s.pdfId ? ' · ' + ATTACH_LABEL[attachKind(s)] : s.content ? ' · Tekst' : ''}`;
   const keuze = s => songText(s) + (plak && songKey(s) ? ' · Toon ' + songKey(s) : ''); // zo houd je twee liederen met dezelfde titel uit elkaar
-  const m = modal(`<h2>🎵 Playlist maken</h2>
-    ${plak ? `<p class="muted" style="margin-top:0">Dit vond ik in je tekst. Vink uit wat je niet wilt.${plak.more ? ` Je tekst is erg lang: dit zijn de eerste ${PLAK_MAX} regels.` : ''}</p><p class="pmsg twijfel" id="lInfo" role="status" hidden></p>` : `<p class="muted" style="margin-top:0">${auto ? 'Er staan liederen in deze liturgie. Wil je er meteen een playlist van maken? ' : ''}Dit vond ik in “${esc(doc.title)}”. Vink uit wat je niet wilt.</p>`}
-    ${old ? `<p class="pmsg" style="margin-top:0">Er is al een playlist van deze liturgie: <a href="#/playlist/${old.id}" data-close style="color:var(--accent);text-decoration:underline">${esc(old.name)}</a>. Je kunt ook een nieuwe maken.</p>` : ''}
+  const m = modal(`<h2>🎵 ${link ? 'Playlist ontvangen' : 'Playlist maken'}</h2>
+    ${link ? '<p class="muted" style="margin-top:0">Dit zijn de liederen, opgezocht in jouw Liedboek. Vink uit wat je niet wilt.</p><p class="pmsg twijfel" id="lInfo" role="status" hidden></p>' : plak ? `<p class="muted" style="margin-top:0">Dit vond ik in je tekst. Vink uit wat je niet wilt.${plak.more ? ` Je tekst is erg lang: dit zijn de eerste ${PLAK_MAX} regels.` : ''}</p><p class="pmsg twijfel" id="lInfo" role="status" hidden></p>` : `<p class="muted" style="margin-top:0">${auto ? 'Er staan liederen in deze liturgie. Wil je er meteen een playlist van maken? ' : ''}Dit vond ik in “${esc(doc.title)}”. Vink uit wat je niet wilt.</p>`}
+    ${old ? `<p class="pmsg" style="margin-top:0">${link ? 'Je hebt deze playlist al' : 'Er is al een playlist van deze liturgie'}: <a href="#/playlist/${old.id}" data-close style="color:var(--accent);text-decoration:underline">${esc(old.name)}</a>. Je kunt ook een nieuwe maken.</p>` : ''}
     <div class="grid2"><div><label class="f">Naam</label><input type="text" id="lName" value="${esc(plak ? plak.name : doc.title || 'Playlist')}"></div>
       <div><label class="f">Datum</label><input type="date" id="lDate" value="${plak ? plak.date : litDate(doc.title) || litDate(text.slice(0, 3000)) || nextSunday()}"></div></div>
     ${both ? `<div class="chips" id="lBank" style="margin-top:12px"><span class="muted" style="font-size:14px">Opwekking uit:</span><button class="chip" data-b="opwAk">${esc(mapShort('opwAk'))}</button><button class="chip" data-b="opwBl">${esc(mapShort('opwBl'))}</button></div>` : ''}
     ${doc ? '<label class="pick" style="margin-top:12px"><input type="checkbox" id="lDoc" checked><span>De liturgie zelf bovenaan in de playlist</span></label>' : ''}
     <div id="lRows"${doc ? '' : ' style="margin-top:12px"'}></div>
-    <div class="actions stick">${plak ? '<button class="btn sec" id="lBack">Tekst aanpassen</button>' : '<button class="btn sec" data-close>Annuleren</button>'}<button class="btn" id="lOk">Playlist maken</button></div>`);
+    <div class="actions stick">${plak && !link ? '<button class="btn sec" id="lBack">Tekst aanpassen</button>' : '<button class="btn sec" data-close>Annuleren</button>'}<button class="btn" id="lOk">Playlist maken</button></div>`);
   const rowHtml = (r, i) => {
     const s = r.pick && songById(r.pick), top = `<div class="lrow ${r.on ? '' : 'off'}" data-i="${i}"><input type="checkbox" data-on ${r.on ? 'checked' : ''} aria-label="Meenemen">`;
     if (r.note) return `${top}
-      <div class="main"><div class="w">Notitie</div><div class="t">${esc(r.raw)}</div>${r.kop ? '<div class="m">Staat hierboven al bij de naam en de datum</div>' : ''}
-        <button class="lnk" data-kind>Dit is een lied</button></div></div>`;
+      <div class="main"><div class="w">Notitie</div><div class="t"${link ? ' style="white-space:pre-wrap;font-weight:400"' : ''}>${esc(link && r.raw.length > 300 ? r.raw.slice(0, 300) + '…' : r.raw)}</div>${r.kop ? '<div class="m">Staat hierboven al bij de naam en de datum</div>' : ''}
+        ${link ? '' : '<button class="lnk" data-kind>Dit is een lied</button>'}</div></div>`;
     return `${top}
       <div class="main">${r.role ? `<div class="w">${esc(r.role)}</div>` : ''}<div class="t">${esc(afsRefText(r))}${r.artist ? ` <span class="art">${esc(r.artist)}</span>` : ''}</div>
         ${r.doubt && r.warn && !s ? `<div class="m no">${esc(r.warn)}</div>` : ''}${r.doubt && r.cands.length ? `<select data-pick aria-label="Kies het lied"><option value="">Kies het goede lied…</option>${r.cands.map(c => `<option value="${c.id}" ${c.id === r.pick ? 'selected' : ''}>${esc(keuze(c))}</option>`).join('')}</select>${s ? '' : '<div class="m">Kies je niets, dan komt het als notitie in de playlist</div>'}`
@@ -5203,14 +5297,14 @@ function litDialog({ rows, doc = null, auto = false, text = '', plak = null }) {
           : `<div class="m ok">✔ ${esc(songText(s))}</div>`}
         ${r.again ? '<div class="m">Staat al eerder in de lijst</div>' : ''}${plak ? `${!r.doubt && s && r.warn ? `<div class="m no">${esc(r.warn)}</div>` : ''}${r.key ? `<div class="m">${plakKeyHtml(s, r.key)}</div>` : ''}${plakNoot(r, s) ? `<div class="m">Opmerking: ${esc(r.rem)}</div>` : ''}` : ''}
         ${r.find ? '<input type="search" data-q placeholder="Zoek op titel of nummer…" autocomplete="off" enterkeyhint="search"><div class="lsug" data-sug></div>'
-          : `<button class="lnk" data-find>${s ? 'Ander lied kiezen' : 'Zelf een lied kiezen'}</button>`}${plak ? '<button class="lnk" data-kind>Geen lied, maar een notitie</button>' : ''}
+          : `<button class="lnk" data-find>${s ? 'Ander lied kiezen' : 'Zelf een lied kiezen'}</button>`}${plak && !link ? '<button class="lnk" data-kind>Geen lied, maar een notitie</button>' : ''}
       </div></div>`;
   };
   const draw = () => {
     $('#lRows', m).innerHTML = rows.map(rowHtml).join('');
     $$('#lBank .chip', m).forEach(b => b.classList.toggle('on', b.dataset.b === litPref()));
     const n = rows.filter(r => r.on && !r.note).length;
-    $('#lOk', m).textContent = `Playlist maken (${n} ${n === 1 ? 'lied' : 'liederen'})`;
+    $('#lOk', m).textContent = `${link ? 'Bewaren' : 'Playlist maken'} (${n} ${n === 1 ? 'lied' : 'liederen'})`;
     if (!plak) return;
     $('#lOk', m).disabled = !rows.some(r => r.on);
     const t = rows.filter(r => r.on && !r.note && r.doubt && !r.pick).length, info = $('#lInfo', m), none = !rows.some(r => !r.note);
@@ -5245,7 +5339,8 @@ function litDialog({ rows, doc = null, auto = false, text = '', plak = null }) {
     const hits = !words.length ? [] : S.songs.filter(s => mapOf(s) !== 'afspraken' && (/^\d+$/.test(q) ? normNum(s.number) === normNum(q) : words.every(w => litNorm(s.title + ' ' + (s.tags || '')).includes(w)))).slice(0, 8);
     box.innerHTML = hits.map(s => `<button data-s="${s.id}">${esc(keuze(s))}</button>`).join('') || (words.length ? '<div class="muted" style="font-size:13px">Niets gevonden</div>' : '');
   });
-  if (plak) {
+  if (link) fitKeyboard(m);
+  else if (plak) {
     m.dataset.lock = '1'; fitKeyboard(m); // naast het venster tikken mag je tekst niet wissen
     m._terug = $('#lBack', m).onclick = () => plakDialog({ text: plak.text, name: $('#lName', m).value, date: $('#lDate', m).value, rows });
   }
@@ -5259,8 +5354,8 @@ function litDialog({ rows, doc = null, auto = false, text = '', plak = null }) {
       else items.push({ type: 'note', text: `${afsRefText(r)}\n\nDit lied staat (nog) niet in je liedboek.` });
       if (r.verses && !r.note) verses.push(`${LIT_LABEL[r.b]} ${r.num}: ${r.verses}`);
     }
-    const p = { id, name: $('#lName', m).value.trim() || doc?.title || 'Playlist', date: $('#lDate', m).value, items, notes: verses.length ? 'Verzen:\n' + verses.join('\n') : '', created: Date.now(), ...(doc ? { fromDoc: doc.id } : {}) };
-    if (plak) { await savePlaylist(p); closeModal(); toast('Playlist gemaakt ✔'); return go('#/playlist/' + p.id); }
+    const p = { id, name: $('#lName', m).value.trim() || doc?.title || 'Playlist', date: $('#lDate', m).value, items, notes: verses.length ? 'Verzen:\n' + verses.join('\n') : plak?.notes || '', created: Date.now(), ...(link ? { fromLink: link } : {}), ...(doc ? { fromDoc: doc.id } : {}) };
+    if (plak) { await savePlaylist(p); closeModal(); toast(link ? 'Playlist bewaard ✔' : 'Playlist gemaakt ✔'); return go('#/playlist/' + p.id); }
     const lvl = afsLevel(parseAfspraken(text));
     await savePlaylist(p); closeModal();
     toast('Playlist gemaakt ✔' + (lvl === 1 ? ' Staan er ook muzikale afspraken in? Tik dan op 🎵 Afspraken inlezen.' : ''), lvl === 1 ? 6000 : 2400);
@@ -5520,6 +5615,7 @@ function plakDialog(was = {}) {
   m.firstChild.classList.add('plak'); fitKeyboard(m); box.value = was.text || '';
   setTimeout(() => { if (!box.isConnected) return; box.focus(); box.setSelectionRange(0, 0); box.scrollTop = 0; }, 50);
   $('#plOk', m).onclick = () => {
+    const got = box.value.match(LINK_RE); if (got) return openLink(got[1]); // een link of heel bericht uit Liedboek
     const text = box.value, idx = plakIndex(), { rows, more } = plakRows(text, idx);
     if (!rows.length) { box.focus(); return toast('Plak of typ eerst een lijstje'); }
     // Een regel die hetzelfde bleef, houdt wat je er al bij koos
