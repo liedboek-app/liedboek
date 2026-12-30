@@ -506,16 +506,16 @@ summary.muted{padding:11px 0}
 .links{position:absolute;inset:0;pointer-events:none;z-index:3}
 #pdfc:has(#pages[data-load]) .links{display:none}
 .inkhost.linking .links{pointer-events:auto;cursor:crosshair}
-.lk{position:absolute;width:32px;height:32px;margin:-16px 0 0 -16px;padding:0;border:2px solid #fff;border-radius:50%;background:var(--c);color:#fff;font:700 14px/1 var(--head);display:flex;align-items:center;justify-content:center;gap:1px;box-shadow:0 1px 4px rgba(20,33,61,.4);opacity:.88;pointer-events:auto;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.lk{--k:var(--c);position:absolute;width:32px;height:32px;margin:-16px 0 0 -16px;padding:0;border:2px solid rgba(var(--k),.55);border-radius:50%;background:rgba(var(--k),.24);pointer-events:auto;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none} /* doorzichtig: de muziek eronder blijft leesbaar */
+[data-theme=dark] #sheet .lk{--k:var(--d)}
 .lk::before{content:'';position:absolute;inset:-8px;border-radius:50%}
-.lk i{font-style:normal;font-size:12px}
-.inkhost.drawing .lk{pointer-events:none;opacity:.4}
-.inkhost.linking .lk{touch-action:none;cursor:grab;opacity:1}
+.inkhost.drawing .lk{pointer-events:none;opacity:.5}
+.inkhost.linking .lk{touch-action:none;cursor:grab;border-color:rgba(var(--k),.85);background:rgba(var(--k),.36)}
 .lk.wacht{animation:lkpuls 1s ease-in-out infinite alternate}
-.lk.hier{animation:lkhier 1.6s ease-out}
-@keyframes lkpuls{to{box-shadow:0 0 0 7px rgba(37,99,235,.3)}}
-@keyframes lkhier{0%,55%{box-shadow:0 0 0 14px var(--mark);opacity:1}}
-@media(prefers-reduced-motion:reduce){.lk.wacht{animation:none}.lk.hier{animation:lkhier 1.6s steps(1)}}
+.lk.hier{--g:rgba(255,205,40,.62);z-index:1;animation:lkhier 2.2s ease-in-out} /* hier moet je zijn: vol van kleur, met een gele gloed die twee keer opkomt. Ook de gloed is doorzichtig: je speelt daar meteen verder */
+@keyframes lkpuls{to{box-shadow:0 0 0 7px rgba(var(--k),.3)}}
+@keyframes lkhier{0%{background:rgba(var(--k),.95);border-color:#fff;box-shadow:0 0 0 2px var(--g)}14%,46%{transform:scale(1.25);box-shadow:0 0 0 15px var(--g)}30%{transform:none;box-shadow:0 0 0 5px var(--g)}62%{transform:none;background:rgba(var(--k),.8);border-color:#fff;box-shadow:0 0 0 11px var(--g)}}
+@media(prefers-reduced-motion:reduce){.lk.wacht{animation:none}.lk.hier{animation:none;background:rgba(var(--k),.9);border-color:#fff;box-shadow:0 0 0 12px var(--g)}} /* "Verminder beweging" staat aan: wel oplichten, niet bewegen */
 .vbar .dbar .lkmsg{flex:1 1 0;min-width:0;white-space:normal;font-size:14px;font-weight:700;line-height:1.3;padding:6px 8px}
 canvas.inklive{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;z-index:3}
 .dbar{flex-basis:100%;display:flex;flex-wrap:wrap;gap:3px;align-items:center;background:var(--bg);border-radius:11px;padding:3px}
@@ -1708,7 +1708,8 @@ function createInk(host, strokes, onChange, opts = {}) {
 /* ---------- Verwijzingen: twee punten in de muziek. Tik op het ene punt en je springt naar het andere ----------
    Op een PDF of foto staat een punt vast ten opzichte van de breedte, net als wat je schrijft. In de tekst hoort het bij een
    regel (i = de hoeveelste), zodat het bij de goede regel blijft als je de letters groter maakt. */
-const LINK_COLORS = ['#2563eb', '#c2410c', '#15803d', '#7e22ce', '#be123c', '#0f766e'];
+// Elk paar een eigen kleur (rood,groen,blauw): de eerste voor een licht blad, de tweede voor de tekst op een donker scherm
+const LINK_COLORS = [['37,99,235', '122,167,255'], ['194,65,12', '255,157,102'], ['21,128,61', '95,208,138'], ['126,34,206', '199,155,255'], ['190,18,60', '255,143,168'], ['15,118,110', '79,209,197']];
 function createLinks(host, list, byLine, { onChange, onState }) {
   const layer = document.createElement('div'); layer.className = 'links'; host.appendChild(layer);
   let first = null, editing = false, drag = null, flash = 0;
@@ -1732,7 +1733,7 @@ function createLinks(host, list, byLine, { onChange, onState }) {
     layer.replaceChildren();
     const add = (q, n, other) => {
       const el = document.createElement('button'), down = other && place(other)[1] >= place(q)[1]; el.type = 'button'; el.className = 'lk' + (other ? '' : ' wacht'); el._q = q; el._n = n; el._other = other;
-      el.style.setProperty('--c', LINK_COLORS[n % LINK_COLORS.length]); el.innerHTML = `${n + 1}${other ? `<i>${down ? '↓' : '↑'}</i>` : ''}`;
+      const [c, d] = LINK_COLORS[n % LINK_COLORS.length]; el.style.setProperty('--c', c); el.style.setProperty('--d', d);
       el.setAttribute('aria-label', editing ? `Verwijzing ${n + 1}: slepen om te verplaatsen, tikken om te verwijderen` : `Verwijzing ${n + 1}: spring ${down ? 'verder' : 'terug'}`);
       put(el, q); layer.appendChild(el);
     };
@@ -1744,7 +1745,7 @@ function createLinks(host, list, byLine, { onChange, onState }) {
     const top = () => Math.max(0, ...$$('.top,.vbar', app).map(e => e.getBoundingClientRect().bottom));
     autoHold = performance.now() + 700; // automatisch scrollen gaat vanaf het nieuwe punt verder
     for (let i = 0; i < 2; i++) window.scrollTo(0, Math.max(0, window.scrollY + el.getBoundingClientRect().top - top() - Math.min(70, window.innerHeight * .1))); // twee keer: de balken staan pas na het scrollen op hun plek
-    clearTimeout(flash); $$('.hier', layer).forEach(e => e.classList.remove('hier')); void el.offsetWidth; el.classList.add('hier'); flash = setTimeout(() => el.classList.remove('hier'), 1700);
+    clearTimeout(flash); $$('.hier', layer).forEach(e => e.classList.remove('hier')); void el.offsetWidth; el.classList.add('hier'); flash = setTimeout(() => el.classList.remove('hier'), 2300);
   };
   layer.addEventListener('pointerdown', e => {
     const el = editing && e.isPrimary && !e.button && e.target.closest('.lk'); if (!el) return;
@@ -1764,7 +1765,7 @@ function createLinks(host, list, byLine, { onChange, onState }) {
     if (performance.now() - dragged < 400) return; // net versleept: geen tik
     if (el) {
       if (!el._other) { first = null; draw(); onState(); return; }
-      const l = list[el._n]; if (!await confirmBox(`Verwijzing ${el._n + 1} verwijderen?`, 'Beide punten gaan weg. De muziek zelf verandert niet.', 'Verwijderen')) return;
+      const l = list[el._n]; if (!await confirmBox('Deze verwijzing verwijderen?', 'Beide stippen gaan weg. De muziek zelf verandert niet.', 'Verwijderen')) return;
       const i = list.indexOf(l); if (i >= 0) { list.splice(i, 1); onChange(); } draw(); onState(); return;
     }
     const q = point(e.clientX, e.clientY);
@@ -3920,7 +3921,7 @@ function openViewer(ctx) {
       ${shape && akk ? `<span class="muted" style="font-size:13px">grepen in ${esc(shape)}</span>` : ''}
       ${sheetBusy ? '<span class="muted" style="font-size:13px">Akkoorden zoeken…</span>' : ''}
       ${sheet && sheetSteps() ? `<span class="muted" id="shInfo" style="font-size:13px">${[sheet.notes && vs.steps ? 'Let op: alleen de akkoorden veranderen, de noten niet' : 'Blauw = aangepast akkoord', sheet.odd ? (sheet.scan ? 'Oranje ? = niet goed te lezen' : 'Niet alle akkoorden herkend: kijk het na') : sheet.scan ? 'Gelezen van een scan: kijk het na' : ''].filter(Boolean).join(' · ')}</span>` : ''}</div>
-      ${vs.drawing ? inkBarHtml() : ''}${vs.linking ? `<div class="dbar"><span class="lkmsg" role="status">${links?.waiting() ? 'Tik nu op het punt waar je naartoe wilt springen' : links?.count() ? 'Tik op een nieuw punt. Een cirkel kun je verslepen, of aantikken om te verwijderen' : 'Tik op het punt waar je vandaan springt'}</span><button id="linkOk" class="txt">Klaar</button></div>` : ''}`;
+      ${vs.drawing ? inkBarHtml() : ''}${vs.linking ? `<div class="dbar"><span class="lkmsg" role="status">${links?.waiting() ? 'Tik nu op het punt waar je naartoe wilt springen' : links?.count() ? 'Tik op een nieuw punt. Een stip kun je verslepen, of aantikken om te verwijderen' : 'Tik op het punt waar je vandaan springt'}</span><button id="linkOk" class="txt">Klaar</button></div>` : ''}`;
     const on = (id, fn) => { const el = $('#' + id); if (el) el.onclick = fn; };
     on('tDown', () => setSteps(vs.steps - 1)); on('tUp', () => setSteps(vs.steps + 1));
     const cp = $('#capo'); if (cp) cp.onchange = async e => { vs.capo = +e.target.value; song.capo = vs.capo; await saveSong(song); toTextIfChanged(); drawKey(); };
@@ -4758,7 +4759,7 @@ const MANUAL = [
     <li><b>A− A+</b>: letters kleiner of groter.</li>
     <li><b>Akk</b>: akkoorden tonen of verbergen.</li>
     <li><b>Pen</b>: schrijven op het blad (zie <i>Schrijven met je stylus</i>).</li>
-    <li><b>Verwijzing</b> (de boog met twee punten): handig bij een herhaling of coda. Tik op de knop, tik op het punt waar je vandaan springt en daarna op het punt waar je naartoe wilt. Tik op <b>Klaar</b>. Tik je tijdens het spelen op een van de twee cirkels, dan spring je meteen naar de andere. Je kunt meer verwijzingen maken: elk paar heeft een eigen nummer en kleur. Verplaatsen of verwijderen? Tik weer op de knop en versleep de cirkel, of tik erop. De tekst en de PDF hebben elk hun eigen verwijzingen.</li>
+    <li><b>Verwijzing</b> (de boog met twee punten): handig bij een herhaling of coda. Tik op de knop, tik op het punt waar je vandaan springt en daarna op het punt waar je naartoe wilt. Tik op <b>Klaar</b>. Op beide punten komt een doorzichtige stip. Tik je tijdens het spelen op een van de twee, dan spring je meteen naar de andere. Die licht even op, zodat je direct ziet waar je moet zijn. Je kunt meer verwijzingen maken: elk paar heeft een eigen kleur. Verplaatsen of verwijderen? Tik weer op de knop en versleep de stip, of tik erop. De tekst en de PDF hebben elk hun eigen verwijzingen.</li>
     <li><b>Metronoom</b>: het getal ernaast is het tempo van het lied (tellen per minuut).</li>
     <li><b>Grepen-knop</b>: het akkoordenboek. Typ een akkoord, of tik op een akkoord uit dit lied.</li>
     <li><b>Pijl omlaag</b>: automatisch scrollen. Met − en + regel je de snelheid.</li>
