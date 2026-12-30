@@ -506,16 +506,16 @@ summary.muted{padding:11px 0}
 .links{position:absolute;inset:0;pointer-events:none;z-index:3}
 #pdfc:has(#pages[data-load]) .links{display:none}
 .inkhost.linking .links{pointer-events:auto;cursor:crosshair}
-.lk{--k:var(--c);position:absolute;width:32px;height:32px;margin:-16px 0 0 -16px;padding:0;border:2px solid rgba(var(--k),.55);border-radius:50%;background:rgba(var(--k),.24);pointer-events:auto;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none} /* doorzichtig: de muziek eronder blijft leesbaar */
-[data-theme=dark] #sheet .lk{--k:var(--d)}
-.lk::before{content:'';position:absolute;inset:-8px;border-radius:50%}
+.lk{--k:var(--c);--a:.3;position:absolute;width:32px;height:32px;margin:-16px 0 0 -16px;padding:0;border:0;border-radius:50%;background:rgba(var(--k),var(--a));pointer-events:auto;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none} /* doorzichtig: de muziek eronder blijft leesbaar */
+[data-theme=dark] #sheet .lk{--k:var(--d);--a:.42}
+.lk::before{content:'';position:absolute;inset:-6px;border-radius:50%}
 .inkhost.drawing .lk{pointer-events:none;opacity:.5}
-.inkhost.linking .lk{touch-action:none;cursor:grab;border-color:rgba(var(--k),.85);background:rgba(var(--k),.36)}
+.inkhost.linking .lk{touch-action:none;cursor:grab;background:rgba(var(--k),.45)}
 .lk.wacht{animation:lkpuls 1s ease-in-out infinite alternate}
 .lk.hier{z-index:1;animation:lkhier 2s ease-in-out} /* hier moet je zijn: even groter en iets sterker van kleur, maar je blijft erdoorheen kijken */
 @keyframes lkpuls{to{box-shadow:0 0 0 7px rgba(var(--k),.3)}}
-@keyframes lkhier{18%,62%{transform:scale(1.5);background:rgba(var(--k),.42);border-color:rgba(var(--k),.95)}}
-@media(prefers-reduced-motion:reduce){.lk.wacht{animation:none}.lk.hier{animation:none;transform:scale(1.5);background:rgba(var(--k),.42);border-color:rgba(var(--k),.95)}} /* "Verminder beweging" staat aan: wel groter en sterker van kleur, maar zonder beweging */
+@keyframes lkhier{18%,62%{transform:scale(1.5);background:rgba(var(--k),.55)}}
+@media(prefers-reduced-motion:reduce){.lk.wacht{animation:none}.lk.hier{animation:none;transform:scale(1.5);background:rgba(var(--k),.55)}} /* "Verminder beweging" staat aan: wel groter en sterker van kleur, maar zonder beweging */
 .vbar .dbar .lkmsg{flex:1 1 0;min-width:0;white-space:normal;font-size:14px;font-weight:700;line-height:1.3;padding:6px 8px}
 canvas.inklive{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;z-index:3}
 .dbar{flex-basis:100%;display:flex;flex-wrap:wrap;gap:3px;align-items:center;background:var(--bg);border-radius:11px;padding:3px}
