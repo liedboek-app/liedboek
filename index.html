@@ -4327,12 +4327,12 @@ function playlistsHtml(q = '') {
 function playlistMenu() {
   const docs = S.songs.filter(s => mapOf(s) === 'afspraken').sort((a, b) => (b.created || 0) - (a.created || 0));
   const m = modal(`<h2>Nieuwe playlist</h2>
-    <button class="btn block" data-a="files">📂 Uit een PDF of Word-bestand<br><small style="font-weight:400">Een liturgie of losse liederen, uit ${PICK_FROM}</small></button>
+    <button class="btn block" data-a="new">✏️ Lege playlist<br><small style="font-weight:400">Je kiest daarna zelf de liederen</small></button>
+    <button class="btn sec block" data-a="link">🔗 Link uit WhatsApp of e-mail<br><small style="font-weight:400">Een playlist die iemand met je deelt. Kopieer eerst de link of het hele bericht</small></button>
+    <button class="btn sec block" data-a="files">📂 Uit een PDF of Word-bestand<br><small style="font-weight:400">Een liturgie of losse liederen, uit ${PICK_FROM}</small></button>
     <p class="muted" style="font-size:13px;margin:0 0 12px">${PICK_TIP}</p>
     ${docs.length ? '<button class="btn sec block" data-a="doc">🎵 Uit een document in Liedboek<br><small style="font-weight:400">Een liturgie die al bij ' + esc(mapName('afspraken')) + ' staat</small></button>' : ''}
-    <button class="btn sec block" data-a="link">🔗 Link uit WhatsApp of e-mail<br><small style="font-weight:400">Een playlist die iemand met je deelt. Kopieer eerst de link of het hele bericht</small></button>
     <button class="btn sec block" data-a="tekst">📋 Tekst plakken<br><small style="font-weight:400">Een gewoon lijstje met liederen, zonder link</small></button>
-    <button class="btn sec block" data-a="new">✏️ Lege playlist<br><small style="font-weight:400">Je kiest daarna zelf de liederen</small></button>
     <div class="actions"><button class="btn sec" data-close>Sluiten</button></div>`);
   $$('[data-a]', m).forEach(b => b.onclick = async () => {
     const a = b.dataset.a; if (a === 'new') return newPlaylistDialog(); if (a === 'doc') return playlistDocs(docs); if (a === 'tekst') return plakDialog(); if (a === 'link') return pasteLink();
