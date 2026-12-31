@@ -4330,11 +4330,12 @@ function playlistMenu() {
     <button class="btn block" data-a="files">📂 Uit een PDF of Word-bestand<br><small style="font-weight:400">Een liturgie of losse liederen, uit ${PICK_FROM}</small></button>
     <p class="muted" style="font-size:13px;margin:0 0 12px">${PICK_TIP}</p>
     ${docs.length ? '<button class="btn sec block" data-a="doc">🎵 Uit een document in Liedboek<br><small style="font-weight:400">Een liturgie die al bij ' + esc(mapName('afspraken')) + ' staat</small></button>' : ''}
-    <button class="btn sec block" data-a="tekst">📋 Tekst plakken<br><small style="font-weight:400">Bijvoorbeeld een lijstje uit WhatsApp</small></button>
+    <button class="btn sec block" data-a="link">🔗 Link uit WhatsApp of e-mail<br><small style="font-weight:400">Een playlist die iemand met je deelt. Kopieer eerst de link of het hele bericht</small></button>
+    <button class="btn sec block" data-a="tekst">📋 Tekst plakken<br><small style="font-weight:400">Een gewoon lijstje met liederen, zonder link</small></button>
     <button class="btn sec block" data-a="new">✏️ Lege playlist<br><small style="font-weight:400">Je kiest daarna zelf de liederen</small></button>
     <div class="actions"><button class="btn sec" data-close>Sluiten</button></div>`);
   $$('[data-a]', m).forEach(b => b.onclick = async () => {
-    const a = b.dataset.a; if (a === 'new') return newPlaylistDialog(); if (a === 'doc') return playlistDocs(docs); if (a === 'tekst') return plakDialog();
+    const a = b.dataset.a; if (a === 'new') return newPlaylistDialog(); if (a === 'doc') return playlistDocs(docs); if (a === 'tekst') return plakDialog(); if (a === 'link') return pasteLink();
     closeModal(); const files = await pickFiles('', true, true); if (files.length) importDialog(files, true);
   });
 }
@@ -4459,9 +4460,9 @@ async function openLink(code, ask = false) {
 }
 // In de app op het beginscherm van een iPhone of iPad: de gekopieerde link of het hele WhatsApp-bericht in één tik openen
 async function pasteLink() {
-  let t = ''; try { t = await navigator.clipboard.readText(); } catch { return plakDialog(); } // geen toestemming: dan zelf plakken
+  let t = ''; try { t = await navigator.clipboard.readText(); } catch { return plakDialog({ link: true }); } // geen toestemming: dan zelf plakken
   const got = t.match(LINK_RE); if (got) return openLink(got[1]);
-  toast('Ik zie geen gedeelde playlist. Tik eerst in WhatsApp op de link en kies “Kopieer de playlist”.', 5000);
+  toast('Ik zie geen gedeelde playlist. Kopieer eerst de link of het hele bericht uit WhatsApp of e-mail.', 5000);
 }
 VIEWS.deel = (code = '') => { history.replaceState(null, '', '#/playlists'); route(); openLink(code, true); };
 /* ---------- Tekst als PDF ----------
@@ -4886,6 +4887,7 @@ const MANUAL = [
     <li>Ga naar <b>Playlists</b> en tik op <b>＋</b>. Kies daar hoe je begint:</li>
     <li><b>Uit een PDF of Word-bestand:</b> kies een bestand dat je hebt opgeslagen. Is het een liturgie? Dan zoekt de app de liederen erin op en vink je aan wat erin komt. Kies je bestanden met liederen, dan komen ze samen in de nieuwe playlist.</li>
     <li><b>Uit een document in Liedboek:</b> voor een liturgie die al bij <b>Muzikale afspraken</b> staat. Deze keuze zie je alleen als daar iets in staat.</li>
+    <li><b>Link uit WhatsApp of e-mail:</b> heeft iemand een playlist uit Liedboek met je gedeeld? Kopieer de link of het hele bericht en kies <b>Link uit WhatsApp of e-mail</b>.</li>
     <li><b>Tekst plakken:</b> heb je de liederen in een berichtje gekregen, bijvoorbeeld in WhatsApp? Kopieer het bericht, kies <b>Tekst plakken</b> en zet het in het vak, met elk lied op een eigen regel. Bijvoorbeeld <i>“Heer ik prijs uw grote naam - 430 in E”</i> of <i>“Slotlied: titel - artiest in D”</i>. Een los nummer is een Opwekkingsnummer.</li>
     <li>Na <b>Verder</b> zie je per regel wat de app herkent. Twijfelt de app? Dan kies je zelf het goede lied. Andere tekst, zoals <i>“Avondmaal”</i>, wordt een notitie. Klopt dat niet? Tik op <b>Dit is een lied</b> of <b>Geen lied, maar een notitie</b>. Met <b>Tekst aanpassen</b> ga je terug naar je tekst. Er wordt pas iets bewaard als je op <b>Playlist maken</b> tikt.</li>
     <li>Staat er een toon bij, zoals <i>“in E”</i>? Dan staat het lied in deze playlist meteen in die toon. Kan dat niet, zoals bij een PDF waarvan de toon niet bekend is? Dan staat erbij: <i>Gevraagd: toon E</i>. Een lied dat je nog niet hebt, komt als notitie op de goede plek.</li>
@@ -5622,9 +5624,9 @@ function fitKeyboard(bg) {
 }
 // Het tekstvak. was: wat je eerder plakte en koos, als je terugkomt om de tekst te verbeteren.
 function plakDialog(was = {}) {
-  const m = modal(`<h2>Tekst plakken</h2>
-    <p class="muted" style="margin-top:0">Plak hier je lijstje, met elk lied op een eigen regel. Daarna zie je eerst wat ik herken.</p>
-    <textarea id="plTxt" aria-label="Je lijstje" spellcheck="false" placeholder="Heer ik prijs uw grote naam - 430 in E&#10;Psalm 42: 1, 3&#10;Slotlied: titel - artiest in D"></textarea>
+  const m = modal(`<h2>${was.link ? 'Link plakken' : 'Tekst plakken'}</h2>
+    <p class="muted" style="margin-top:0">${was.link ? 'Houd het vak ingedrukt en kies <b>Plak</b>. Dat mag de link zijn, of het hele bericht uit WhatsApp of e-mail.' : 'Plak hier je lijstje, met elk lied op een eigen regel. Daarna zie je eerst wat ik herken.'}</p>
+    <textarea id="plTxt" aria-label="${was.link ? 'De link' : 'Je lijstje'}" spellcheck="false" placeholder="${was.link ? '' : `Heer ik prijs uw grote naam - 430 in E&#10;Psalm 42: 1, 3&#10;Slotlied: titel - artiest in D`}"></textarea>
     <div class="actions stick"><button class="btn sec" data-close>Annuleren</button><button class="btn" id="plOk">Verder</button></div>`), box = $('#plTxt', m);
   m.firstChild.classList.add('plak'); fitKeyboard(m); box.value = was.text || '';
   setTimeout(() => { if (!box.isConnected) return; box.focus(); box.setSelectionRange(0, 0); box.scrollTop = 0; }, 50);
