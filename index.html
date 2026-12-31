@@ -4398,6 +4398,12 @@ function linkItem(it, extra) {
   const k = songKey(s), st = it.transpose || 0, key = it.wens && it.afspraak?.key ? it.afspraak.key : k ? keyAfter(k, st) : '';
   return song(nr || n2, t2, s.artist, ...(extra ? [key, it.doel, !key && st ? `Toon ${st > 0 ? '+' : ''}${st}` : ''] : []));
 }
+// Staat in het bericht boven de link. Gewone tekst zonder opmaak, want hij gaat ook per e-mail.
+const LINK_UITLEG = `🎵 Zo zet je de playlist in Liedboek:
+
+Android: tik op de link en kies “Bewaren”.
+
+iPhone/iPad: tik op de link en kies “Kopieer de playlist”. Open daarna Liedboek op je beginscherm en tik bij Playlists op “Gedeelde playlist plakken”. Kies dan “Bewaren”.`;
 async function playlistLink(pl, extra) {
   const json = JSON.stringify([pl.id, pl.name, pl.date, extra ? (pl.notes || '').trim() : '', pl.items.map(it => it && linkItem(it, extra)).filter(Boolean)]);
   let b = new TextEncoder().encode(json), kind = '0';
@@ -4600,7 +4606,7 @@ function sharePlaylist(pl) {
   const m = modal(`<h2>Playlist delen</h2>
     <p class="muted" style="margin-top:0">Dit wordt verstuurd. Je kunt de tekst hier nog aanpassen.</p>
     <textarea id="shTxt" style="min-height:28vh">${esc(playlistText(pl))}</textarea>
-    <label class="pick" style="margin-top:10px"><input type="checkbox" id="shLink" checked><span><b>🔗 Link naar Liedboek meesturen</b><br><small class="muted">De ander tikt erop en kan de playlist meteen bewaren.</small></span></label>
+    <label class="pick" style="margin-top:10px"><input type="checkbox" id="shLink" checked><span><b>🔗 Link naar Liedboek meesturen</b><br><small class="muted">Met een korte uitleg erbij voor Android en iPhone.</small></span></label>
     <label class="pick" id="shExtraRow"><input type="checkbox" id="shExtra" checked><span>Toonsoorten en notities in de link zetten<br><small class="muted">Ook de algemene aantekeningen. Muzikale afspraken gaan niet mee.</small></span></label>
     <p class="muted" id="shLang" hidden style="margin:0 0 8px;font-size:13px">De link is erg lang door de notities. Werkt hij bij de ander niet? Zet dan het vinkje bij toonsoorten en notities uit.</p>
     ${shareBtns()}
@@ -4609,7 +4615,7 @@ function sharePlaylist(pl) {
       <div class="row-actions"><button class="btn sec" id="shFiles" disabled>Bestanden klaarzetten…</button></div></div>` : ''}
     <div class="actions"><button class="btn sec" data-close>Sluiten</button></div>`);
   let link = '', turn = 0;
-  const txt = bindShare(m, subject, () => link && `\n\n🎵 Open in Liedboek:\n${link}`);
+  const txt = bindShare(m, subject, () => link && `\n\n${LINK_UITLEG}\n\n${link}`);
   const relink = async () => {
     const on = $('#shLink', m).checked, extra = $('#shExtra', m).checked, my = ++turn; $('#shExtraRow', m).hidden = !on;
     const l = on && pl.items.length ? await playlistLink(pl, extra).catch(e => { console.warn(e); toast('De link maken lukte niet'); return ''; }) : '';
@@ -4891,7 +4897,7 @@ const MANUAL = [
     <li>Elk lied onthoudt in de playlist <b>zijn eigen toonsoort</b>. Het lied zelf verandert niet.</li>
     <li>Tik op <b>Start</b> om te spelen. Onderin staan het vorige en het volgende lied: tik erop om te bladeren. Het kan ook door opzij te vegen, of met een bladerpedaal (zie hieronder).</li>
     <li>Even zien wat er nog komt? Tik bovenin op <b>Nummers</b>. Je ziet dan 3 seconden alle titels. Houd de knop ingedrukt om ze langer te zien.</li>
-    <li><b>Delen:</b> met de deelknop stuur je de lijst via WhatsApp of e-mail. Er staat een link onder. Tikt de ander daarop, dan ziet hij de playlist in zijn eigen Liedboek en kiest hij <b>Bewaren</b>. Toonsoorten en notities gaan mee, tenzij je dat uitvinkt. Iedereen die de link heeft, kan de playlist lezen.</li>
+    <li><b>Delen:</b> met de deelknop stuur je de lijst via WhatsApp of e-mail. Er staat een link onder, met een korte uitleg voor Android en iPhone. Tikt de ander daarop, dan ziet hij de playlist in zijn eigen Liedboek en kiest hij <b>Bewaren</b>. Toonsoorten en notities gaan mee, tenzij je dat uitvinkt. Iedereen die de link heeft, kan de playlist lezen.</li>
     <li><b>Een link gekregen?</b> De app zoekt de liederen in jouw bibliotheek. Heb je een lied niet, dan komt de titel als notitie op de goede plek. De bladmuziek zit niet in de link, maar kan bij het delen apart mee.${PER(
       'Staat Liedboek als app op je toestel? Dan opent de link meestal vanzelf in de app.',
       'Een link kan de app op je beginscherm niet vanzelf openen. Tik op de link en kies <b>Kopieer de playlist</b>. Open dan Liedboek op je beginscherm en tik bij <b>Playlists</b> op <b>Gedeelde playlist plakken</b>. Vraagt je toestel om toestemming? Tik op <b>Plak</b>.',
