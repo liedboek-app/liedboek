@@ -2631,6 +2631,7 @@ async function fileIsLiturgy(it) {
 async function importDialog(list, forList = false) {
   const files = [...list]; if (!files.length) return;
   const json = files.filter(f => fileKind(f) === 'json'); if (json.length && files.length === 1) return importBackupFile(json[0]);
+  if (files.length === 1 && fileKind(files[0]) === 'pdf') { const code = await pdfPlaylist(files[0]).catch(() => ''); if (code) { closeModal(); return openLink(code); } }
   const onsong = [], items = [], bad = [], backs = [];
   const zips = files.filter(f => fileKind(f) === 'zip');
   if (zips.length) modal('<h2>Bestand openen…</h2><p class="muted" style="margin-top:0">Even geduld.</p>');
@@ -4376,7 +4377,7 @@ function playlistText(pl) {
    De hele playlist zit in de link zelf, achter de #. Dat stuk stuurt een browser nooit naar een server.
    Er gaat geen bladmuziek of liedtekst mee: de app van de ontvanger zoekt de liederen in zijn eigen bibliotheek.
    Opbouw: soort (1 = ingepakt, 0 = niet), de gegevens, en 4 tekens controle. Zo merkt de app het als een link onderweg is afgekapt. */
-const LINK_RE = /#\/deel\/([\w-]+)/, LINK_MAX = 300000, LINK_LONG = 2000;
+const LINK_RE = /#\/deel\/([\w-]+)/, LINK_MAX = 300000;
 const NOG_NIET = /Dit lied staat \(nog\) niet in je liedboek|Nog geen lied gekozen/;
 const linkSum = t => { let h = 7; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) % 1679616; return h.toString(36).padStart(4, '0'); };
 async function pipeBytes(bytes, stream) {
@@ -4455,7 +4456,7 @@ async function openLink(code, ask = false) {
 async function pasteLink() {
   let t = ''; try { t = await navigator.clipboard.readText(); } catch { return plakDialog(); } // geen toestemming: dan zelf plakken
   const got = t.match(LINK_RE); if (got) return openLink(got[1]);
-  toast('Ik zie geen gedeelde playlist. Tik eerst in WhatsApp op de link en kies “Kopieer de playlist”.', 5000);
+  toast('Ik zie geen gedeelde playlist. Tik eerst in de PDF op “Open in Liedboek” en kies “Kopieer de playlist”.', 5000);
 }
 VIEWS.deel = (code = '') => { history.replaceState(null, '', '#/playlists'); route(); openLink(code, true); };
 /* ---------- Tekst als PDF ----------
@@ -4470,10 +4471,11 @@ const pdfCode = c => { const n = c.charCodeAt(0), k = PDF_CP.indexOf(c); return 
 const pdfClean = t => [...String(t).normalize('NFC').replace(/\t/g, '    ').replace(/[♯]/g, '#').replace(/[♭]/g, 'b').replace(/[⇒➔➜➡]/g, '→').replace(/[‐‑−]/g, '-').replace(/[\u2000-\u200a\u202f]/g, ' ')]
   .map(c => c === '→' || pdfCode(c) ? c : (b => b !== c && pdfCode(b) ? b : '')(c.normalize('NFD')[0])).join('');
 const pdfWidth = (t, size, bold) => { let w = 0; for (const c of t) { const n = (PDF_CPW[c] ? c : c.normalize('NFD')[0]).charCodeAt(0) - 32; w += PDF_CPW[c] || (bold ? PDF_WB : PDF_W)[n] || 556; } return w * size / 1000; };
-function textPdf(text, title) {
-  text = String(text).replace(/\r/g, '').replace(/\s+$/, ''); if (!text.split('\n').includes(AFS_SIGN)) text += '\n\n' + AFS_SIGN;
+// Met een link erbij is het een playlist: dan komt onder de kop een knop die de playlist in Liedboek opent.
+function textPdf(text, title, link = null) {
+  text = String(text).replace(/\r/g, '').replace(/\s+$/, ''); if (link === null && !text.split('\n').includes(AFS_SIGN)) text += '\n\n' + AFS_SIGN;
   const L = text.split('\n'), M = 50, TOP = 842 - 56, BOTTOM = 50, WIDTH = 595 - 2 * M;
-  const heads = new Set(afsOwnHeads(L)), secs = new Set([...heads].map(i => i - 1).filter(i => i > 0 && L[i].trim() && !L[i - 1].trim()));
+  const heads = new Set(link === null ? afsOwnHeads(L) : []), secs = new Set([...heads].map(i => i - 1).filter(i => i > 0 && L[i].trim() && !L[i - 1].trim()));
   const wrap = (t, size, bold) => {
     const out = []; let cur = '';
     for (let w of pdfClean(t).replace(/\s+$/, '').replace(/^ (?=\S)/, '').split(/(?<= )/)) {
@@ -4490,24 +4492,32 @@ function textPdf(text, title) {
     const st = i === 0 ? { s: 18, h: 24, b: 1 } : heads.has(i) ? { s: 12.5, h: 18, b: 1 } : secs.has(i) ? { s: 10, h: 16, b: 1, g: 1 } : { s: 11, h: 15.5, g: l === AFS_SIGN };
     wrap(l, st.s, st.b).forEach(t => groups.at(-1).push({ ...st, t }));
   });
+  const BTN = { t: 'Open in Liedboek', w: 270, h: 52 }; let btn = null;
   const pages = [[]]; let y = TOP;
   for (const g of groups) {
     if (!g.length) continue;
     const h = g.reduce((a, x) => a + x.h, 0);
     if (y < TOP) { y -= 16; if (y - h < BOTTOM && h <= TOP - BOTTOM) { pages.push([]); y = TOP; } }
     for (const x of g) { if (y - x.h < BOTTOM) { pages.push([]); y = TOP; } y -= x.h; pages.at(-1).push({ ...x, y }); }
+    if (link && !btn) {
+      const tip = 'Lukt dat niet? Bewaar deze PDF en kies hem in Liedboek bij Playlists, + en dan Uit een PDF.';
+      if (y - BTN.h - 40 < BOTTOM) { pages.push([]); y = TOP; }
+      y -= 14 + BTN.h; btn = { page: pages.length - 1, y }; y -= 16; pages.at(-1).push({ s: 9, g: 1, t: tip, y }); y -= 6;
+    }
   }
   const str = t => '(' + [...t].map(c => { const n = pdfCode(c); return c === '(' || c === ')' || c === '\\' ? '\\' + c : n > 126 ? '\\' + n.toString(8) : c; }).join('') + ')';
   const hex = t => { let h = 'FEFF'; for (let i = 0; i < t.length; i++) h += t.charCodeAt(i).toString(16).padStart(4, '0'); return `<${h}>`; };
   const draw = p => p.map(x => `BT ${x.g ? '.4 .43 .5' : '.08 .13 .24'} rg 1 0 0 1 ${M} ${x.y.toFixed(1)} Tm ` + x.t.split(/(→)/).filter(Boolean).map(t => t === '→' ? `/F3 ${x.s} Tf (a) Tj` : `/${x.b ? 'F2' : 'F1'} ${x.s} Tf ${str(t)} Tj`).join(' ') + ' ET').join('\n');
+  const button = () => `.145 .22 .42 rg ${M} ${btn.y.toFixed(1)} ${BTN.w} ${BTN.h} re f\nBT 1 1 1 rg /F2 20 Tf 1 0 0 1 ${(M + (BTN.w - pdfWidth(BTN.t, 20, true)) / 2).toFixed(1)} ${(btn.y + 19).toFixed(1)} Tm ${str(BTN.t)} Tj ET\n`;
+  const tap = () => `/Annots [<< /Type /Annot /Subtype /Link /Rect [${M} ${btn.y.toFixed(1)} ${M + BTN.w} ${(btn.y + BTN.h).toFixed(1)}] /Border [0 0 0] /A << /S /URI /URI ${str(link)} >> >>] `;
   const stream = t => `<< /Length ${t.length} >>\nstream\n${t}\nendstream`;
   const font = n => `<< /Type /Font /Subtype /Type1 /BaseFont /${n} /Encoding /WinAnsiEncoding >>`;
   const objs = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${9 + i * 2} 0 R`).join(' ')}] >>`, font('Helvetica'), font('Helvetica-Bold'),
     '<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] /FontMatrix [.001 0 0 .001 0 0] /CharProcs << /arrow 6 0 R >> /Encoding << /Type /Encoding /Differences [97 /arrow] >> /FirstChar 97 /LastChar 97 /Widths [1000] /Resources << >> /ToUnicode 7 0 R >>',
     stream('1000 0 60 60 940 540 d1\n60 270 m 700 270 l 700 120 l 940 300 l 700 480 l 700 330 l 60 330 l h f'),
     stream('/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Pijl def /CMapType 2 def\n1 begincodespacerange <00> <FF> endcodespacerange\n1 beginbfchar <61> <2192> endbfchar\nendcmap end end'),
-    `<< /Title ${hex(title)} /Creator (Liedboek) /LiedboekTekst ${hex(text)} >>`,
-    ...pages.flatMap((p, i) => [`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents ${10 + i * 2} 0 R >>`, stream(draw(p))])];
+    `<< /Title ${hex(title)} /Creator (Liedboek)${link === null ? ` /LiedboekTekst ${hex(text)}` : ''} >>`,
+    ...pages.flatMap((p, i) => [`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> ${btn?.page === i ? tap() : ''}/Contents ${10 + i * 2} 0 R >>`, stream((btn?.page === i ? button() : '') + draw(p))])];
   let out = '%PDF-1.4\n'; const at = [];
   objs.forEach((o, i) => { at.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
   const x = out.length;
@@ -4520,6 +4530,12 @@ async function pdfOwnText(pdf) {
   const bare = x => x.normalize('NFD').toLowerCase().replace(/[^a-z0-9]+/g, ''); let seen = '';
   for (let p = 1; p <= pdf.numPages; p++) seen += (await (await pdf.getPage(p)).getTextContent()).items.map(i => i.str || '').join('');
   return bare(seen) === bare(pdfClean(t)) ? t : '';
+}
+// Is dit een playlist-PDF uit Liedboek? Dan zit de playlist in de link achter de knop.
+async function pdfPlaylist(f) {
+  if (f.size > 2e6) return '';
+  const t = new TextDecoder('latin1').decode(await f.arrayBuffer());
+  return t.startsWith('%PDF') && t.includes('/Creator (Liedboek)') ? (t.match(/\/URI \([^)]*#\/deel\/([\w-]+)\)/) || [])[1] || '' : '';
 }
 function savePdf(file) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
@@ -4597,26 +4613,37 @@ function sharePlaylist(pl) {
   const subject = `${pl.name}${pl.date ? ' – ' + niceDate(pl.date) : ''}`;
   const songs = pl.items.filter(it => it.type !== 'note').map(it => songById(it.songId)).filter(Boolean);
   const withFile = songs.filter(s => s.pdfId && attachKind(s) !== 'word');
+  const fname = subject.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) + '.pdf';
+  let canPdf = false; try { canPdf = !!navigator.canShare?.({ files: [new File(['%PDF'], fname, { type: 'application/pdf' })] }); } catch { }
   const m = modal(`<h2>Playlist delen</h2>
-    <p class="muted" style="margin-top:0">Dit wordt verstuurd. Je kunt de tekst hier nog aanpassen.</p>
+    <p class="muted" style="margin-top:0">Je verstuurt een PDF met deze lijst en een knop <b>Open in Liedboek</b>. Je kunt de tekst hier nog aanpassen.</p>
     <textarea id="shTxt" style="min-height:28vh">${esc(playlistText(pl))}</textarea>
-    <label class="pick" style="margin-top:10px"><input type="checkbox" id="shLink" checked><span><b>🔗 Link naar Liedboek meesturen</b><br><small class="muted">De ander tikt erop en kan de playlist meteen bewaren.</small></span></label>
-    <label class="pick" id="shExtraRow"><input type="checkbox" id="shExtra" checked><span>Toonsoorten en notities in de link zetten<br><small class="muted">Ook de algemene aantekeningen. Muzikale afspraken gaan niet mee.</small></span></label>
-    <p class="muted" id="shLang" hidden style="margin:0 0 8px;font-size:13px">De link is erg lang door de notities. Werkt hij bij de ander niet? Zet dan het vinkje bij toonsoorten en notities uit.</p>
-    ${shareBtns()}
+    <label class="pick" style="margin-top:10px"><input type="checkbox" id="shExtra" checked><span>Toonsoorten en notities meesturen<br><small class="muted">Ook de algemene aantekeningen. Muzikale afspraken gaan niet mee.</small></span></label>
+    <div class="row-actions">${canPdf ? '<button class="btn" id="shPdf" disabled>📄 PDF versturen</button>' : ''}<button class="btn${canPdf ? ' sec' : ''}" id="shSave" disabled>⬇️ PDF opslaan</button></div>
+    <p class="muted" style="margin:8px 0 0;font-size:14px">${canPdf ? 'Kies na <b>PDF versturen</b> bijvoorbeeld WhatsApp of Gmail.' : 'Stuur het opgeslagen bestand daarna mee in WhatsApp of e-mail.'}</p>
+    <details style="margin-top:10px"><summary class="muted" style="cursor:pointer;padding:8px 0">Liever als gewone tekst in een bericht?</summary>
+      <label class="pick"><input type="checkbox" id="shLink"><span>🔗 Link naar Liedboek eronder zetten<br><small class="muted">Dit is een lange link, want de hele playlist zit erin.</small></span></label>
+      ${shareBtns()}</details>
     ${withFile.length ? `<div class="card" style="margin:14px 0 0"><b>📎 Bladmuziek meesturen</b>
       <p class="muted" style="margin:6px 0 0;font-size:13px">Stuur de ${withFile.length === 1 ? 'PDF van het lied' : `PDF's en foto's van ${withFile.length} liederen`} mee. Kies daarna WhatsApp, Gmail of een andere app.${withFile.some(s => s.pages) ? ' Opgeknipte liederen gaan mee als de hele PDF waar ze uit komen (die één keer).' : ''}</p>
       <div class="row-actions"><button class="btn sec" id="shFiles" disabled>Bestanden klaarzetten…</button></div></div>` : ''}
     <div class="actions"><button class="btn sec" data-close>Sluiten</button></div>`);
   let link = '', turn = 0;
-  const txt = bindShare(m, subject, () => link && `\n\n🎵 Open in Liedboek:\n${link}`);
+  const txt = bindShare(m, subject, () => link && $('#shLink', m).checked ? `\n\n🎵 Open in Liedboek:\n${link}` : '');
+  const btns = ['#shPdf', '#shSave'].map(q => $(q, m)).filter(Boolean);
   const relink = async () => {
-    const on = $('#shLink', m).checked, extra = $('#shExtra', m).checked, my = ++turn; $('#shExtraRow', m).hidden = !on;
-    const l = on && pl.items.length ? await playlistLink(pl, extra).catch(e => { console.warn(e); toast('De link maken lukte niet'); return ''; }) : '';
+    const my = ++turn; btns.forEach(b => b.disabled = true);
+    const l = pl.items.length ? await playlistLink(pl, $('#shExtra', m).checked).catch(e => { console.warn(e); toast('De knop voor Liedboek maken lukte niet'); return ''; }) : '';
     if (my !== turn || !m.isConnected) return;
-    link = l; $('#shLang', m).hidden = !extra || l.length <= LINK_LONG; txt.links();
+    link = l; btns.forEach(b => b.disabled = false); txt.links();
   };
-  $('#shLink', m).onchange = $('#shExtra', m).onchange = relink; relink();
+  $('#shExtra', m).onchange = relink; $('#shLink', m).onchange = () => txt.links(); relink();
+  const pdf = () => new File([textPdf($('#shTxt', m).value, subject, link)], fname, { type: 'application/pdf' });
+  $('#shSave', m).onclick = () => savePdf(pdf());
+  if (canPdf) $('#shPdf', m).onclick = async () => {
+    try { await navigator.share({ files: [pdf()], title: subject }); }
+    catch (e) { if (e?.name !== 'AbortError') { console.warn(e); toast('Versturen lukte niet. Kies “PDF opslaan” en stuur het bestand dan zelf mee.', 5000); } }
+  };
   if (!withFile.length) return;
   // De bestanden alvast klaarzetten, zodat delen meteen kan na de tik
   let files = [];
@@ -4891,10 +4918,10 @@ const MANUAL = [
     <li>Elk lied onthoudt in de playlist <b>zijn eigen toonsoort</b>. Het lied zelf verandert niet.</li>
     <li>Tik op <b>Start</b> om te spelen. Onderin staan het vorige en het volgende lied: tik erop om te bladeren. Het kan ook door opzij te vegen, of met een bladerpedaal (zie hieronder).</li>
     <li>Even zien wat er nog komt? Tik bovenin op <b>Nummers</b>. Je ziet dan 3 seconden alle titels. Houd de knop ingedrukt om ze langer te zien.</li>
-    <li><b>Delen:</b> met de deelknop stuur je de lijst via WhatsApp of e-mail. Er staat een link onder. Tikt de ander daarop, dan ziet hij de playlist in zijn eigen Liedboek en kiest hij <b>Bewaren</b>. Toonsoorten en notities gaan mee, tenzij je dat uitvinkt. Iedereen die de link heeft, kan de playlist lezen.</li>
-    <li><b>Een link gekregen?</b> De app zoekt de liederen in jouw bibliotheek. Heb je een lied niet, dan komt de titel als notitie op de goede plek. De bladmuziek zit niet in de link, maar kan bij het delen apart mee.${PER(
+    <li><b>Delen:</b> met de deelknop stuur je de lijst als PDF via WhatsApp of e-mail. Tikt de ander in de PDF op <b>Open in Liedboek</b>, dan ziet hij de playlist in zijn eigen Liedboek en kiest hij <b>Bewaren</b>. Toonsoorten en notities gaan mee, tenzij je dat uitvinkt. Iedereen die de PDF heeft, kan de playlist lezen. Werkt de knop niet? Bewaar de PDF en kies hem bij <b>Playlists → ＋ → Uit een PDF of Word-bestand</b>. Een gewoon bericht met een link kan ook nog.</li>
+    <li><b>Een playlist gekregen?</b> De app zoekt de liederen in jouw bibliotheek. Heb je een lied niet, dan komt de titel als notitie op de goede plek. De bladmuziek zit er niet bij, maar kan bij het delen apart mee.${PER(
       'Staat Liedboek als app op je toestel? Dan opent de link meestal vanzelf in de app.',
-      'Een link kan de app op je beginscherm niet vanzelf openen. Tik op de link en kies <b>Kopieer de playlist</b>. Open dan Liedboek op je beginscherm en tik bij <b>Playlists</b> op <b>Gedeelde playlist plakken</b>. Vraagt je toestel om toestemming? Tik op <b>Plak</b>.',
+      'De knop in de PDF kan de app op je beginscherm niet vanzelf openen. Tik op de knop en kies <b>Kopieer de playlist</b>. Open dan Liedboek op je beginscherm en tik bij <b>Playlists</b> op <b>Gedeelde playlist plakken</b>. Vraagt je toestel om toestemming? Tik op <b>Plak</b>.',
       '')}</li>
     <li>De muzikale afspraken van alle liederen delen? Tik op <b>📋 Alle afspraken</b> (zie hieronder).</li>
     <li>Playlist weg? Veeg hem naar links en tik op <b>Verwijderen</b>.</li></ul>`],
