@@ -4358,7 +4358,8 @@ async function deletePlaylistAsk(id, before = () => { }) {
   return true;
 }
 VIEWS.playlists = () => {
-  app.innerHTML = `<header class="top root"><h1>Playlists<small>Voor diensten en optredens</small></h1><button class="icon" id="fab" title="Nieuwe playlist" aria-label="Nieuwe playlist">${ico('plus')}</button></header><div class="list" id="plList" style="padding-top:12px"></div>`;
+  app.innerHTML = `<header class="top root"><h1>Playlists<small>Voor diensten en optredens</small></h1><button class="icon" id="fab" title="Nieuwe playlist" aria-label="Nieuwe playlist">${ico('plus')}</button></header>${APPLE_TOUCH && isStandalone() ? '<div class="list" style="padding:12px 16px 0"><button class="btn sec block" id="plPaste" style="text-align:center;margin:0">📋 Gedeelde playlist plakken</button></div>' : ''}<div class="list" id="plList" style="padding-top:12px"></div>`;
+  if ($('#plPaste')) $('#plPaste').onclick = pasteLink;
   const swipe = swipeList($('#plList'), el => deletePlaylistAsk(el.dataset.pl), () => setTimeout(draw, 220));
   const draw = () => { swipe.reset(); $('#plList').innerHTML = playlistsHtml() + (S.playlists.length ? '<p class="muted" style="font-size:13px;text-align:center;margin:16px 0 0">Veeg een playlist naar links om hem te verwijderen.</p>' : ''); };
   $('#fab').onclick = playlistMenu;
@@ -4435,19 +4436,26 @@ async function openLink(code, ask = false) {
     litDialog({ rows: d.rows, plak: { link: d.id || 'link', text: '', idx, name: d.name, date: d.date, notes: d.notes } });
   };
   if (!ask || !APPLE_TOUCH || isStandalone()) return show();
-  // Op een iPhone of iPad opent een link altijd in de browser, en die heeft een andere opslag dan de app op het beginscherm
+  // Op een iPhone of iPad kan een link de app op het beginscherm niet openen, en die heeft een eigen opslag. Dus: kopiëren, en in de app plakken.
   const m = modal(`<h2>🎵 ${esc(d.name)}</h2>
-    <p style="margin-top:0">Staat Liedboek als app op je beginscherm? Dan staan je liederen dáár. Een link opent hier in de browser.</p>
-    <button class="btn block" id="lkCopy">📋 Kopieer voor de app</button>
-    <p class="muted" id="lkHow" style="font-size:14px;margin:0 0 14px">Open daarna Liedboek op je beginscherm. Tik op <b>Playlists → ＋ → Tekst plakken</b>, plak en tik op <b>Verder</b>.</p>
-    <button class="btn sec block" id="lkHere">Hier in de browser openen</button>
+    <p style="margin-top:0">Zet deze playlist in je Liedboek-app:</p>
+    <button class="btn block" id="lkCopy" style="text-align:center">1. Kopieer de playlist</button>
+    <p id="lkHow" role="status" style="margin:0 0 6px"><b>2.</b> Open Liedboek op je beginscherm.</p>
+    <p id="lkHow2" style="margin:0 0 14px"><b>3.</b> Tik bij <b>Playlists</b> op <b>Gedeelde playlist plakken</b>.</p>
+    <p class="muted" style="font-size:13px;margin:0">${DEVICE === 'ipad' ? 'Een iPad' : 'Een iPhone'} kan de app helaas niet vanzelf openen vanuit een link.<br>Staat Liedboek niet op je beginscherm? <a href="#" id="lkHere" style="color:var(--accent);text-decoration:underline">Ga dan hier verder</a>.</p>
     <div class="actions"><button class="btn sec" data-close>Sluiten</button></div>`);
-  $('#lkHere', m).onclick = show;
+  $('#lkHere', m).onclick = e => { e.preventDefault(); show(); };
   $('#lkCopy', m).onclick = async () => {
     const url = `${location.origin}${location.pathname}#/deel/${code}`;
-    try { await navigator.clipboard.writeText(url); $('#lkCopy', m).textContent = '✔ Gekopieerd. Open nu de app'; }
-    catch { $('#lkHow', m).innerHTML = 'Kopiëren lukte niet vanzelf. Houd het bericht in WhatsApp ingedrukt, kies <b>Kopieer</b> en plak dat in de app bij <b>Playlists → ＋ → Tekst plakken</b>.'; }
+    try { await navigator.clipboard.writeText(url); $('#lkCopy', m).textContent = '✔ Gekopieerd'; }
+    catch { $('#lkHow', m).innerHTML = 'Kopiëren lukte niet. Houd het bericht in WhatsApp ingedrukt en kies <b>Kopieer</b>. Open daarna Liedboek op je beginscherm.'; }
   };
+}
+// In de app op het beginscherm van een iPhone of iPad: de gekopieerde link of het hele WhatsApp-bericht in één tik openen
+async function pasteLink() {
+  let t = ''; try { t = await navigator.clipboard.readText(); } catch { return plakDialog(); } // geen toestemming: dan zelf plakken
+  const got = t.match(LINK_RE); if (got) return openLink(got[1]);
+  toast('Ik zie geen gedeelde playlist. Tik eerst in WhatsApp op de link en kies “Kopieer de playlist”.', 5000);
 }
 VIEWS.deel = (code = '') => { history.replaceState(null, '', '#/playlists'); route(); openLink(code, true); };
 /* ---------- Tekst als PDF ----------
@@ -4886,7 +4894,7 @@ const MANUAL = [
     <li><b>Delen:</b> met de deelknop stuur je de lijst via WhatsApp of e-mail. Er staat een link onder. Tikt de ander daarop, dan ziet hij de playlist in zijn eigen Liedboek en kiest hij <b>Bewaren</b>. Toonsoorten en notities gaan mee, tenzij je dat uitvinkt. Iedereen die de link heeft, kan de playlist lezen.</li>
     <li><b>Een link gekregen?</b> De app zoekt de liederen in jouw bibliotheek. Heb je een lied niet, dan komt de titel als notitie op de goede plek. De bladmuziek zit niet in de link, maar kan bij het delen apart mee.${PER(
       'Staat Liedboek als app op je toestel? Dan opent de link meestal vanzelf in de app.',
-      'De link opent in de browser, niet in de app op je beginscherm. Kies daar <b>Kopieer voor de app</b>. Open dan de app en kies <b>Playlists → ＋ → Tekst plakken</b>. Het hele bericht uit WhatsApp plakken kan ook.',
+      'Een link kan de app op je beginscherm niet vanzelf openen. Tik op de link en kies <b>Kopieer de playlist</b>. Open dan Liedboek op je beginscherm en tik bij <b>Playlists</b> op <b>Gedeelde playlist plakken</b>. Vraagt je toestel om toestemming? Tik op <b>Plak</b>.',
       '')}</li>
     <li>De muzikale afspraken van alle liederen delen? Tik op <b>📋 Alle afspraken</b> (zie hieronder).</li>
     <li>Playlist weg? Veeg hem naar links en tik op <b>Verwijderen</b>.</li></ul>`],
